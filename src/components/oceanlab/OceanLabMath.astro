@@ -1,0 +1,139 @@
+---
+// OceanLab MX · Matemática y métodos: todas las fórmulas que usa el observatorio, tal como están en el código.
+// Las ecuaciones se convierten a HTML con KaTeX durante la compilación: la página no carga JavaScript para esto.
+// Cada sección cita el archivo donde vive la implementación, para que el texto y el código no se separen.
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
+
+interface Props { lang: 'es' | 'en' }
+const { lang } = Astro.props;
+const es = lang === 'es';
+const m = (tex: string) => katex.renderToString(tex, { displayMode: true, throwOnError: true, output: 'html' });
+const w = (a: string, b: string) => (es ? a : b); // palabras dentro de las ecuaciones
+const i = (tex: string) => katex.renderToString(tex, { displayMode: false, throwOnError: true, output: 'html' });
+
+type Block = { p?: string; eq?: string; list?: string[] };
+type Sec = { id: string; title: string; code: string; blocks: Block[] };
+
+const S: Sec[] = [
+  {
+    id: 'datos',
+    title: es ? '1. Datos: unidades, calidad y frescura' : '1. Data: units, quality and freshness',
+    code: 'public/api/oceanlab/lib/Normalize.php, Api.php',
+    blocks: [
+      { p: es ? 'Cada valor se convierte a una unidad canónica antes de guardarse. Las conversiones son lineales y se registran junto al valor original:' : 'Every value is converted to a canonical unit before storage. Conversions are linear and recorded next to the original value:' },
+      { eq: String.raw`v_{\mathrm{m/s}} = \frac{v_{\mathrm{km/h}}}{3.6}, \qquad v_{\mathrm{m/s}} = 0.514444\, v_{\mathrm{kn}}` },
+      { p: es ? `Plausibilidad física: un valor se rechaza si queda fuera de los límites de su variable en el catálogo, ${i(String.raw`x \notin [x_{\min}, x_{\max}]`)} (por ejemplo, TSM entre −2.5 y 40 °C). No son umbrales de peligro.` : `Physical plausibility: a value is rejected if it falls outside its variable's catalogue limits, ${i(String.raw`x \notin [x_{\min}, x_{\max}]`)} (e.g. SST between −2.5 and 40 °C). These are not hazard thresholds.` },
+      { p: es ? 'Frescura: un dato está disponible mientras su antigüedad no supere el límite de la fuente (90 min). Después se marca desactualizado y pasa a la clase HISTORICAL:' : 'Freshness: a value is available while its age stays within the source limit (90 min). After that it is marked stale and moves to the HISTORICAL class:' },
+      { eq: String.raw`\text{${w('estado', 'state')}} = \begin{cases} \text{AVAILABLE} & t_{\text{${w('ahora', 'now')}}} - t_{\text{${w('valor', 'value')}}} \le 90\ \text{min} \\ \text{STALE} & \text{${w('en otro caso', 'otherwise')}} \end{cases}` },
+      { p: es ? `Una fuente solo se marca degradada si hubo errores o si los rechazos superan el 1 %: ${i(String.raw`r / n > 0.01`)}.` : `A source is only marked degraded on errors or when rejections exceed 1%: ${i(String.raw`r / n > 0.01`)}.` },
+    ],
+  },
+  {
+    id: 'verificacion',
+    title: es ? '2. Verificación de pronósticos' : '2. Forecast verification',
+    code: 'public/api/oceanlab/lib/Maintenance.php',
+    blocks: [
+      { p: es ? `Para cada variable y horizonte ${i('h \\in \\{1,3,6,12,24,48,72\\}')} h se comparan los pronósticos guardados ${i('f_j')} con el valor que OceanLab guardó después para esa hora ${i('o_j')}:` : `For each variable and horizon ${i('h \\in \\{1,3,6,12,24,48,72\\}')} h, stored forecasts ${i('f_j')} are compared with the value OceanLab stored later for that hour ${i('o_j')}:` },
+      { eq: String.raw`\mathrm{MAE} = \frac{1}{n}\sum_{j=1}^{n} |f_j - o_j|, \qquad \mathrm{RMSE} = \sqrt{\frac{1}{n}\sum_{j=1}^{n} (f_j - o_j)^2}, \qquad \mathrm{${w('sesgo', 'bias')}} = \frac{1}{n}\sum_{j=1}^{n} (f_j - o_j)` },
+      { p: es ? `La línea base es la persistencia: suponer que el valor no cambia desde la hora de emisión, ${i('p_j = o(t_{\\text{emisión}})')}. La habilidad (skill) mide cuánto mejora el pronóstico sobre ella:` : `The baseline is persistence: assume the value does not change from issue time, ${i('p_j = o(t_{\\text{issue}})')}. Skill measures how much the forecast improves on it:` },
+      { eq: String.raw`\mathrm{skill} = 1 - \frac{\mathrm{MAE}_{\text{${w('pronóstico', 'forecast')}}}}{\mathrm{MAE}_{\text{${w('persistencia', 'persistence')}}}}` },
+      { p: es ? 'Skill = 1 es perfecto, 0 no mejora a la persistencia y negativo es peor. La referencia es un análisis del mismo proveedor, no una medición independiente.' : 'Skill = 1 is perfect, 0 is no better than persistence and negative is worse. The reference is an analysis from the same provider, not an independent measurement.' },
+    ],
+  },
+  {
+    id: 'oleaje',
+    title: es ? '3. Oleaje irregular: espectro JONSWAP' : '3. Irregular sea: JONSWAP spectrum',
+    code: 'engine/buoy.cpp',
+    blocks: [
+      { p: es ? `El estado de mar se define con la altura significativa ${i('H_s')} y el periodo pico ${i('T_p')}, con ${i('\\omega_p = 2\\pi / T_p')}. La forma del espectro es JONSWAP con ${i('\\gamma = 3.3')}:` : `The sea state is set by significant height ${i('H_s')} and peak period ${i('T_p')}, with ${i('\\omega_p = 2\\pi / T_p')}. The spectral shape is JONSWAP with ${i('\\gamma = 3.3')}:` },
+      { eq: String.raw`S(\omega) \propto \omega^{-5} \exp\!\left[-\frac{5}{4}\left(\frac{\omega_p}{\omega}\right)^{4}\right] \gamma^{\,r}, \qquad r = \exp\!\left[-\frac{(\omega-\omega_p)^2}{2\sigma^2\omega_p^2}\right], \quad \sigma = \begin{cases} 0.07 & \omega \le \omega_p \\ 0.09 & \omega > \omega_p \end{cases}` },
+      { p: es ? `Se discretiza en ${i('N = 32')} componentes entre ${i('0.5\\,\\omega_p')} y ${i('3\\,\\omega_p')}. Cada una tiene amplitud, número de onda (aguas profundas), dirección y fase:` : `It is discretised into ${i('N = 32')} components between ${i('0.5\\,\\omega_p')} and ${i('3\\,\\omega_p')}. Each has an amplitude, wavenumber (deep water), direction and phase:` },
+      { eq: String.raw`a_i = \sqrt{2\, S(\omega_i)\, \Delta\omega}, \qquad k_i = \frac{\omega_i^2}{g}, \qquad \eta(x, y, t) = \sum_{i=1}^{N} a_i \cos\!\big(k_i (x \sin\theta_i + y \cos\theta_i) - \omega_i t + \varphi_i\big)` },
+      { p: es ? `Las direcciones ${i('\\theta_i')} se reparten alrededor de la dirección media con ${i('D(\\theta) \\propto \\cos^{2s}(\\theta/2)')}, ${i('s = 4')}. Las fases ${i('\\varphi_i')} salen de un generador congruencial con semilla, así que el mismo experimento se repite exacto. Al final las amplitudes se escalan para que el espectro dé exactamente la ${i('H_s')} pedida:` : `Directions ${i('\\theta_i')} spread around the mean direction with ${i('D(\\theta) \\propto \\cos^{2s}(\\theta/2)')}, ${i('s = 4')}. Phases ${i('\\varphi_i')} come from a seeded congruential generator, so the same experiment repeats exactly. Finally amplitudes are scaled so the spectrum gives exactly the requested ${i('H_s')}:` },
+      { eq: String.raw`m_0 = \sum_{i=1}^{N} \frac{a_i^2}{2}, \qquad H_s = 4\sqrt{m_0}` },
+      { p: es ? 'La escena 3D usa estas mismas componentes en la tarjeta gráfica: el mar que se ve es el mismo que mueve a la boya.' : 'The 3D scene uses these same components on the GPU: the sea you see is the sea that moves the buoy.' },
+    ],
+  },
+  {
+    id: 'boya',
+    title: es ? '4. Dinámica de la boya' : '4. Buoy dynamics',
+    code: 'engine/buoy.cpp, buoy.hpp',
+    blocks: [
+      { p: es ? `Arfada (movimiento vertical ${i('z')}) como oscilador amortiguado forzado por la superficie ${i('\\eta')}. Con diámetro ${i('D')}, área de flotación ${i('A_w = \\pi D^2/4')} y masa ${i('m')}:` : `Heave (vertical motion ${i('z')}) as a damped oscillator driven by the surface ${i('\\eta')}. With diameter ${i('D')}, waterplane area ${i('A_w = \\pi D^2/4')} and mass ${i('m')}:` },
+      { eq: String.raw`(m + m_a)\,\ddot z = k_h\,(\eta - z) + c_h\,(\dot\eta - \dot z), \qquad k_h = \rho g A_w, \quad m_a = \frac{\rho D^3}{3}, \quad c_h = 2\zeta\sqrt{k_h (m + m_a)}` },
+      { eq: String.raw`T_{n} = \frac{2\pi}{\omega_n\sqrt{1-\zeta^2}}, \qquad \omega_n = \sqrt{\frac{k_h}{m + m_a}}, \qquad \text{${w('calado', 'draft')}} = \frac{m}{\rho A_w}` },
+      { p: es ? 'Con la boya por omisión (3 m, 1 500 kg, ζ = 0.08) el periodo natural de arfada es 2.44 s, muy por debajo del oleaje oceánico (6 a 16 s): por eso la boya sigue casi exactamente a la superficie. La respuesta en régimen permanente a una ola de frecuencia ω es:' : 'With the default buoy (3 m, 1,500 kg, ζ = 0.08) the heave natural period is 2.44 s, far below ocean waves (6 to 16 s): that is why the buoy follows the surface almost exactly. The steady response to a wave of frequency ω is:' },
+      { eq: String.raw`\mathrm{RAO}(\omega) = \left|\frac{z}{\eta}\right| = \sqrt{\frac{k_h^2 + (c_h\omega)^2}{\big(k_h - (m+m_a)\omega^2\big)^2 + (c_h\omega)^2}}` },
+      { p: es ? `Cabeceo y balanceo (inclinaciones ${i('\\theta_x, \\theta_y')}): el mástil busca la normal de la superficie ${i('\\alpha = (-\\partial\\eta/\\partial x,\\ -\\partial\\eta/\\partial y)')} con rigidez metacéntrica, y el viento y la corriente añaden momentos constantes:` : `Pitch and roll (tilts ${i('\\theta_x, \\theta_y')}): the mast seeks the surface normal ${i('\\alpha = (-\\partial\\eta/\\partial x,\\ -\\partial\\eta/\\partial y)')} with metacentric stiffness, and wind and current add steady moments:` },
+      { eq: String.raw`I\,\ddot\theta = K_\theta(\alpha - \theta) + c_\theta(\dot\alpha - \dot\theta) + M_{\text{${w('viento', 'wind')}}} + M_{\text{${w('corriente', 'current')}}}, \qquad K_\theta = \rho g \nabla\, \overline{GM}, \quad I = m\, r_g^2` },
+      { eq: String.raw`M_{\text{${w('viento', 'wind')}}} = \tfrac12 \rho_{\text{${w('aire', 'air')}}} C_d A_{\text{${w('mástil', 'mast')}}} U^2 \cdot \ell, \qquad M_{\text{${w('corriente', 'current')}}} = \tfrac12 \rho\, C_d\, D\, d\, V^2 \cdot \frac{d}{2}` },
+      { p: es ? `Escora estática por viento: ${i('\\theta_{\\text{est}} = M_{\\text{viento}} / K_\\theta')}. Rumbo: la boya se orienta al viento como una veleta, ${i('\\dot\\psi = (\\psi_{\\text{viento}} - \\psi)/\\tau')} con ${i('\\tau = 30')} s.` : `Static wind heel: ${i('\\theta_{\\text{st}} = M_{\\text{wind}} / K_\\theta')}. Heading: the buoy weathervanes into the wind, ${i('\\dot\\psi = (\\psi_{\\text{wind}} - \\psi)/\\tau')} with ${i('\\tau = 30')} s.` },
+      { p: es ? `Integración numérica: Runge-Kutta de 4.º orden con subpasos ${i('h \\le 0.02')} s:` : `Numerical integration: 4th-order Runge-Kutta with substeps ${i('h \\le 0.02')} s:` },
+      { eq: String.raw`\mathbf{x}_{n+1} = \mathbf{x}_n + \frac{h}{6}\,(\mathbf{k}_1 + 2\mathbf{k}_2 + 2\mathbf{k}_3 + \mathbf{k}_4)` },
+    ],
+  },
+  {
+    id: 'firmware',
+    title: es ? '5. Firmware virtual y procesamiento de señales' : '5. Virtual firmware and signal processing',
+    code: 'firmware/firmware.c',
+    blocks: [
+      { p: es ? `Cada sensor mide el valor del modelo más ruido gaussiano (Box-Muller), lo satura a su rango y lo cuantiza con la resolución de su convertidor ${i('\\Delta')}:` : `Each sensor reads the model value plus Gaussian noise (Box-Muller), clamps it to its range and quantises it with its converter resolution ${i('\\Delta')}:` },
+      { eq: String.raw`x_{\text{${w('crudo', 'raw')}}} = \Delta \cdot \operatorname{round}\!\left(\frac{\operatorname{clamp}(x + \sigma\,\varepsilon,\ x_{\min},\ x_{\max})}{\Delta}\right), \qquad \varepsilon = \sqrt{-2\ln u_1}\,\cos(2\pi u_2)` },
+      { p: es ? `Filtro paso bajo exponencial con constante de tiempo ${i('\\tau')} (60 s para temperaturas, 120 s para presión, 30 s para viento):` : `Exponential low-pass filter with time constant ${i('\\tau')} (60 s for temperatures, 120 s for pressure, 30 s for wind):` },
+      { eq: String.raw`y_n = y_{n-1} + \frac{\Delta t}{\tau + \Delta t}\,(x_n - y_{n-1})` },
+      { p: es ? `Oleaje a bordo: el acelerómetro vertical (4 Hz) se integra dos veces por trapecios. Tras cada integración, un pasa-altas de primer orden (${i('f_c = 0.025')} Hz) elimina la deriva:` : `On-board waves: the vertical accelerometer (4 Hz) is integrated twice with the trapezoid rule. After each integration a first-order high-pass (${i('f_c = 0.025')} Hz) removes drift:` },
+      { eq: String.raw`v_n = v_{n-1} + \tfrac{\Delta t}{2}(a_n + a_{n-1}), \qquad y_n = \beta\,(y_{n-1} + x_n - x_{n-1}), \quad \beta = \frac{RC}{RC + \Delta t}, \ RC = \frac{1}{2\pi f_c}` },
+      { eq: String.raw`H_s^{\text{${w('bordo', 'onboard')}}} = 4\,\sigma_z, \qquad \sigma_z^2 \leftarrow (1-\kappa)\big(\sigma_z^2 + \kappa\,(z - \bar z)^2\big), \quad \kappa = \frac{\Delta t}{600\ \text{s}}` },
+      { p: es ? 'El pasa-altas subestima Hs en torno a 7.5 % con oleaje de 9 s; está probado y documentado. Energía: el panel entrega potencia proporcional a la radiación de onda corta y la batería integra el balance:' : 'The high-pass underestimates Hs by about 7.5% with 9 s waves; this is tested and documented. Energy: the panel delivers power proportional to shortwave radiation and the battery integrates the balance:' },
+      { eq: String.raw`P_{\text{solar}} = 120\ \text{W}\cdot\frac{G_{\text{${w('onda corta', 'shortwave')}}}}{1000\ \text{W/m}^2}, \qquad E_{n+1} = \operatorname{clamp}\!\left(E_n + (P_{\text{solar}} - P_{\text{${w('carga', 'load')}}})\frac{\Delta t}{3600},\ 0,\ E_{\max}\right)` },
+      { p: es ? `La trama de telemetría (23 bytes) termina con un CRC-16/CCITT-FALSE: polinomio ${i('x^{16} + x^{12} + x^5 + 1')} (0x1021), valor inicial 0xFFFF. Un sensor de presión que repite exactamente la misma lectura 12 veces seguidas, con ruido activo, se declara congelado (FAULT).` : `The telemetry frame (23 bytes) ends with a CRC-16/CCITT-FALSE: polynomial ${i('x^{16} + x^{12} + x^5 + 1')} (0x1021), initial value 0xFFFF. A pressure sensor repeating the exact same reading 12 times in a row, with noise active, is declared frozen (FAULT).` },
+    ],
+  },
+  {
+    id: 'mapa',
+    title: es ? '6. Proyección del mapa' : '6. Map projection',
+    code: 'tools/gen-map.mjs',
+    blocks: [
+      { p: es ? 'El mapa usa la proyección de Mercator sobre Natural Earth 1:50 m. Las coordenadas del cursor se obtienen con la inversa:' : 'The map uses the Mercator projection over Natural Earth 1:50 m. Cursor coordinates come from the inverse:' },
+      { eq: String.raw`x = k\lambda + t_x, \quad y = t_y - k \ln\tan\!\left(\frac{\pi}{4} + \frac{\varphi}{2}\right) \qquad\Longleftrightarrow\qquad \lambda = \frac{x - t_x}{k}, \quad \varphi = 2\arctan e^{(t_y - y)/k} - \frac{\pi}{2}` },
+      { p: es ? 'Cada estación se pinta con su propio valor. No se interpola entre estaciones: el espacio entre puntos no tiene datos.' : 'Each station is drawn with its own value. Nothing is interpolated between stations: the space between points has no data.' },
+    ],
+  },
+];
+const T = {
+  title: es ? 'Matemática y métodos' : 'Mathematics and methods',
+  intro: es
+    ? 'Todas las fórmulas que usa OceanLab MX, tal como están en el código. Cada sección indica el archivo donde se implementa; las pruebas que las comprueban están en SCIENTIFIC_VALIDATION.md.'
+    : 'Every formula OceanLab MX uses, exactly as implemented. Each section names the file where it lives; the tests that check them are in SCIENTIFIC_VALIDATION.md.',
+  code: es ? 'Código' : 'Code',
+};
+---
+
+<section class="olm" aria-labelledby="olm-title">
+  <h2 id="olm-title">{T.title}</h2>
+  <p class="olm-intro">{T.intro}</p>
+  {S.map((s, n) => (
+    <details class="olm-sec" id={`metodo-${s.id}`} open={n === 0}>
+      <summary><span>{s.title}</span></summary>
+      <div class="olm-body">
+        {s.blocks.map((b) => (b.eq ? <div class="olm-eq" set:html={m(b.eq)} /> : <p set:html={b.p} />))}
+        <p class="olm-code mono">{T.code}: {s.code}</p>
+      </div>
+    </details>
+  ))}
+</section>
+
+<style>
+  .olm { display: grid; gap: 12px; margin-bottom: 40px; min-width: 0; }
+  .olm h2 { margin: 0; }
+  .olm-intro { color: var(--ink-soft); max-width: 75ch; margin: 0 0 6px; }
+  .olm-sec { border: 1px solid var(--line); border-radius: 10px; background: var(--paper); min-width: 0; }
+  .olm-sec summary { cursor: pointer; padding: 14px 16px; font-weight: 600; min-height: 44px; list-style-position: inside; }
+  .olm-sec summary:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+  .olm-body { padding: 0 16px 16px; display: grid; gap: 10px; min-width: 0; }
+  .olm-body p { margin: 0; max-width: 80ch; }
+  .olm-eq { overflow-x: auto; overflow-y: hidden; padding: 4px 0; max-width: 100%; }
+  .olm-eq :global(.katex-display) { margin: 0.4em 0; }
+  .olm-code { font-size: var(--step--1); color: var(--ink-soft); }
+</style>

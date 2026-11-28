@@ -1,0 +1,106 @@
+---
+// OceanLab MX · Plantilla mínima e independiente (versión de código abierto).
+// La versión en vivo, con datos reales, vive dentro del sitio de su autor: https://gersadesign.com/lab/oceanlab-mx/
+import '../styles/global.css';
+import { MODE } from '../lib/oceanlab/api';
+
+interface Props {
+  lang: 'es' | 'en';
+  title: string;
+  description: string;
+  /** Ruta equivalente en el otro idioma, relativa a la base del sitio (sin «/» inicial). */
+  altPath: string;
+}
+const { lang, title, description, altPath } = Astro.props;
+const es = lang === 'es';
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const home = es ? base : `${base}en/`;
+const LIVE = es ? 'https://gersadesign.com/lab/oceanlab-mx/' : 'https://gersadesign.com/en/lab/oceanlab-mx/';
+const REPO = 'https://github.com/GersainBarron/oceanlab-mx';
+const canonical = new URL(Astro.url.pathname, Astro.site ?? 'https://gersainbarron.github.io').href;
+---
+
+<!doctype html>
+<html lang={es ? 'es-MX' : 'en'}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}{MODE === 'demo' ? (es ? ' · demo sintético' : ' · synthetic demo') : ''}</title>
+    <meta name="description" content={description} />
+    <meta name="author" content="Gersaín Barrón Velázquez" />
+    <link rel="canonical" href={canonical} />
+    <link rel="alternate" hreflang="es-MX" href={es ? canonical : new URL(base, canonical).href} />
+    <link rel="alternate" hreflang="en" href={es ? new URL(`${base}en/`, canonical).href : canonical} />
+    <link rel="icon" href={`${base}favicon.svg`} type="image/svg+xml" />
+    <meta name="theme-color" content="#dfe7eb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#11152b" media="(prefers-color-scheme: dark)" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+  </head>
+  <body>
+    <a class="skip" href="#main">{es ? 'Saltar al contenido' : 'Skip to content'}</a>
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href={home}><span class="brand-word">OceanLab MX</span></a>
+        <nav aria-label={es ? 'Enlaces' : 'Links'}>
+          <ul class="nav-list">
+            <li><a href={LIVE}>{es ? 'Versión en vivo' : 'Live version'}</a></li>
+            <li><a href="https://gersadesign.com/">gersadesign.com</a></li>
+            <li><a href={REPO}>GitHub</a></li>
+          </ul>
+        </nav>
+        <a class="lang-switch" href={`${base}${altPath}`} hreflang={es ? 'en' : 'es'}>{es ? 'English' : 'Español'}</a>
+      </div>
+    </header>
+    {MODE === 'demo' && (
+      <p class="demo-strip">
+        <strong>{es ? 'Demo con datos sintéticos' : 'Demo with synthetic data'}</strong>
+        <span>{es ? 'Los datos reales están en' : 'Real data lives at'} <a href={LIVE}>gersadesign.com/lab/oceanlab-mx</a></span>
+      </p>
+    )}
+    <main id="main">
+      <slot />
+    </main>
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <p>
+          © {new Date().getFullYear()} Gersaín Barrón Velázquez · <a href="https://gersadesign.com/">GersaDesign</a> ·
+          {es ? 'Código bajo licencia MIT' : 'Code under the MIT license'}
+        </p>
+        <p>
+          {es ? 'Datos reales en la versión en vivo:' : 'Real data in the live version:'} Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0) ·
+          {es ? 'Costas' : 'Coastlines'}: Natural Earth
+        </p>
+        <p><a href={LIVE}>gersadesign.com/lab/oceanlab-mx</a> · <a href={REPO}>github.com/GersainBarron/oceanlab-mx</a></p>
+      </div>
+    </footer>
+  </body>
+</html>
+
+<style>
+  .skip { position: absolute; left: 12px; top: -60px; background: var(--ink); color: var(--wall); padding: 10px 14px; border-radius: 8px; z-index: 200; }
+  .skip:focus { top: 12px; }
+  .site-header { position: sticky; top: 0; z-index: 50; background: color-mix(in srgb, var(--wall) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  .header-inner { display: flex; align-items: center; gap: 20px; min-height: 64px; }
+  .brand { text-decoration: none; color: var(--ink); }
+  .brand-word { font-variation-settings: var(--casual); font-weight: 800; font-size: 1.25rem; }
+  nav { margin-left: auto; }
+  .nav-list { display: flex; gap: 22px; list-style: none; margin: 0; padding: 0; }
+  .nav-list a { text-decoration: none; font-weight: 550; font-size: 0.95rem; }
+  .lang-switch { font-variation-settings: var(--mono); font-size: 0.85rem; border: 1.5px solid var(--line); border-radius: 999px; padding: 6px 12px; text-decoration: none; white-space: nowrap; }
+  @media (max-width: 860px) {
+    .header-inner { flex-wrap: wrap; gap: 6px 16px; padding-block: 8px; }
+    .lang-switch { margin-left: auto; }
+    nav { order: 3; width: 100%; margin-left: 0; overflow-x: auto; scrollbar-width: none; }
+    .nav-list { gap: 18px; padding-bottom: 4px; }
+    .nav-list a { white-space: nowrap; }
+  }
+  .demo-strip { margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; padding: 8px 16px; font-size: var(--step--1);
+    background: #b48cff; color: #12052b; text-align: center; }
+  .demo-strip a { color: inherit; font-weight: 700; }
+  .site-footer { border-top: 1px solid var(--line); padding-block: 32px calc(32px + env(safe-area-inset-bottom, 0px)); color: var(--ink-soft); font-size: var(--step--1); }
+  .footer-inner { display: grid; gap: 6px; }
+  .footer-inner p { margin: 0; }
+</style>

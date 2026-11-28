@@ -1,0 +1,13 @@
+# OceanLab MX · Reglas de Apache/LiteSpeed para la API.
+Options -Indexes
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # Pasa la cabecera Authorization a PHP (necesaria para el cron por HTTP)
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+  # La biblioteca, el catálogo y cualquier archivo oculto no se sirven
+  RewriteRule ^(lib/|\.) - [F,L]
+  # /api/oceanlab/v1/<ruta> → v1/index.php?route=<ruta>
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^v1/?(.*)$ v1/index.php?route=$1 [QSA,L]
+</IfModule>

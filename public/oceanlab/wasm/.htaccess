@@ -1,0 +1,4 @@
+# OceanLab MX · Tipo MIME correcto para los módulos WebAssembly (Hostinger los servía como text/plain).
+<IfModule mod_mime.c>
+  AddType application/wasm .wasm
+</IfModule>

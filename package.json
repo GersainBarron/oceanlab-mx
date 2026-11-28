@@ -1,0 +1,40 @@
+{
+  "name": "oceanlab-mx",
+  "version": "1.0.0",
+  "description": "Observatorio oceanográfico experimental y gemelo digital de una boya (C++/C → WebAssembly, Three.js, PHP + MySQL). Demo con datos sintéticos.",
+  "license": "MIT",
+  "author": "Gersaín Barrón Velázquez (https://gersadesign.com)",
+  "homepage": "https://gersadesign.com/lab/oceanlab-mx/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GersainBarron/oceanlab-mx.git"
+  },
+  "bugs": {
+    "url": "https://github.com/GersainBarron/oceanlab-mx/issues"
+  },
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "build:pages": "node tools/build-pages.mjs",
+    "build:api": "node tools/build-api.mjs",
+    "preview": "astro preview",
+    "check": "astro check",
+    "test": "vitest run && php tests/run.php",
+    "test:synthetic": "vitest run",
+    "test:php": "php tests/run.php"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "dependencies": {
+    "astro": "^7.4.12",
+    "katex": "^0.19.1",
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.170.0",
+    "vitest": "^5.1.2"
+  }
+}

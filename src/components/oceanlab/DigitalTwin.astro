@@ -1,0 +1,236 @@
+---
+// OceanLab MX · Fases 3 a 5: gemelo digital de una boya genérica.
+// Escena 3D (three.js), motor físico C++ y firmware C compilados a WebAssembly.
+// Todo lo que muestra este bloque es SIMULACIÓN. Sus resultados nunca se guardan como observaciones.
+// El código 3D se descarga solo cuando el bloque entra en pantalla.
+interface Props { lang: 'es' | 'en' }
+const { lang } = Astro.props;
+const es = lang === 'es';
+import { MODE } from '../../lib/oceanlab/api';
+const demo = MODE === 'demo';
+
+const T = {
+  title: es ? 'Gemelo digital de una boya' : 'Buoy digital twin',
+  badge: es ? 'SIMULACIÓN' : 'SIMULATION',
+  intro: demo ? (es
+    ? 'Boya genérica de 3 m simulada con un motor físico propio (C++ → WebAssembly) y un firmware virtual (C → WebAssembly). En este demo, el modo «Sintético» usa los valores sintéticos de la estación elegida como condiciones de entrada; la respuesta de la boya es un cálculo, no una medición.'
+    : 'A generic 3 m buoy simulated with our own physics engine (C++ → WebAssembly) and a virtual firmware (C → WebAssembly). In this demo, «Synthetic» mode feeds the selected station’s synthetic values as inputs; the buoy response is a computation, not a measurement.') : es
+    ? 'Boya genérica de 3 m simulada con un motor físico propio (C++ → WebAssembly) y un firmware virtual (C → WebAssembly). En vivo usa los últimos valores de la estación elegida como condiciones de entrada; la respuesta de la boya es un cálculo, no una medición.'
+    : 'A generic 3 m buoy simulated with our own physics engine (C++ → WebAssembly) and a virtual firmware (C → WebAssembly). Live mode uses the selected station’s latest values as inputs; the buoy response is a computation, not a measurement.',
+  modes: es ? 'Modo' : 'Mode',
+  live: demo ? (es ? 'Sintético' : 'Synthetic') : es ? 'En vivo' : 'Live',
+  history: es ? 'Histórico' : 'History',
+  lab: es ? 'Laboratorio' : 'Lab',
+  view: es ? 'Vista' : 'View',
+  views: es
+    ? [['exterior', 'Exterior'], ['underwater', 'Submarina'], ['cutaway', 'Corte interno'], ['instruments', 'Instrumentos'], ['engineering', 'Ingeniería'], ['physics', 'Física'], ['telemetry', 'Telemetría']]
+    : [['exterior', 'Exterior'], ['underwater', 'Underwater'], ['cutaway', 'Cutaway'], ['instruments', 'Instruments'], ['engineering', 'Engineering'], ['physics', 'Physics'], ['telemetry', 'Telemetry']],
+  speed: es ? 'Velocidad' : 'Speed',
+  reset: es ? 'Reiniciar' : 'Reset',
+  start: es ? 'Cargar gemelo digital' : 'Load digital twin',
+  startNote: es ? 'Descarga unos 145 kB comprimidos (three.js y los módulos WebAssembly).' : 'Downloads about 145 kB compressed (three.js and the WebAssembly modules).',
+  inputs: es ? 'Condiciones de entrada' : 'Input conditions',
+  physics: es ? 'Respuesta física (motor C++)' : 'Physical response (C++ engine)',
+  firmware: es ? 'Firmware virtual (C)' : 'Virtual firmware (C)',
+  packet: es ? 'Último paquete (23 bytes, CRC-16)' : 'Last packet (23 bytes, CRC-16)',
+  plot: es ? 'Elevación del mar (punteada) y arfada de la boya, últimos 30 s' : 'Sea elevation (dashed) and buoy heave, last 30 s',
+  date: es ? 'Día (UTC)' : 'Day (UTC)',
+  time: es ? 'Hora del día' : 'Time of day',
+  play: es ? 'Reproducir' : 'Play',
+  pause: es ? 'Pausa' : 'Pause',
+  export: es ? 'Exportar experimento (JSON)' : 'Export experiment (JSON)',
+  import: es ? 'Importar experimento' : 'Import experiment',
+  labNote: es ? 'Los experimentos del laboratorio solo existen en tu navegador. No se envían ni se guardan en la base de datos.' : 'Lab experiments live only in your browser. They are not sent or stored in the database.',
+  method: es
+    ? 'Modelo lineal de pequeñas amplitudes: oleaje JONSWAP (32 componentes), arfada y cabeceo como osciladores amortiguados forzados por la superficie, veleta hacia el viento. El periodo de entrada usa el periodo medio del modelo como aproximación del periodo pico. Detalle y pruebas en docs/FISICA_BOYA.md.'
+    : 'Small-amplitude linear model: JONSWAP sea state (32 components), heave and pitch as damped oscillators driven by the surface, wind-vane yaw. The input period uses the model’s mean period as an approximation of peak period. Details and tests in docs/FISICA_BOYA.md.',
+};
+const TXT: Record<string, string> = es ? {
+  live: 'EN VIVO', liveFed: 'alimentada con datos de', locale: 'es-MX', loading: 'Cargando…', noWasm: 'No se pudieron cargar los módulos WebAssembly.', noWebgl: 'Este navegador no permite WebGL; el gemelo 3D no está disponible.',
+  noHistoryDay: 'No hay datos guardados para ese día en esta estación.', imported: 'Experimento importado.', badFile: 'Archivo no válido.',
+  play: 'Reproducir', pause: 'Pausa', srcLive: 'Entrada: últimos valores de la estación (MODEL_ANALYSIS / FORECAST).', srcHistory: 'Entrada: valores guardados de ese momento (HISTORICAL).',
+  srcLab: 'Entrada: valores elegidos por ti (SIMULATED).', noLive: 'Sin datos en vivo: se usan valores de referencia.', missing: 'Sin dato (valor de referencia)',
+  p_hs: 'Altura significativa', p_tp: 'Periodo', p_waveFrom: 'Oleaje desde', p_wind: 'Viento', p_windFrom: 'Viento desde', p_current: 'Corriente', p_currentTo: 'Corriente hacia',
+  p_solar: 'Radiación solar (W/m²)', p_mass: 'Masa (kg)', p_diameter: 'Diámetro (m)', p_damping: 'Amortiguamiento ζ', p_rho: 'Densidad del agua (kg/m³)',
+  p_capacity: 'Batería (Wh)', p_sensors: 'Consumo sensores (W)',
+  r_z: 'Arfada', r_eta: 'Superficie', r_tilt: 'Inclinación', r_yaw: 'Rumbo', r_hs: 'Hs del espectro', r_draft: 'Calado', r_tn: 'Periodo natural arfada', r_tp: 'Periodo natural cabeceo',
+  f_state: 'Estado', f_battery: 'Batería', f_power: 'Solar / consumo', f_sst: 'TSM cruda → filtrada', f_air: 'Aire crudo → filtrado', f_p: 'Presión cruda → filtrada',
+  f_wind: 'Viento crudo → filtrado', f_hs: 'Hs estimada a bordo', f_model: 'modelo', f_packets: 'Paquetes', f_uptime: 'encendido',
+  l_antenna: 'Antena', l_light: 'Baliza', l_anemometer: 'Anemómetro', l_solar: 'Panel solar', l_hull: 'Casco', l_ctd: 'Sensor de temperatura', l_battery: 'Batería', l_electronics: 'Electrónica',
+  ...(demo ? { live: 'SINTÉTICO', liveFed: 'alimentada con datos sintéticos de', srcLive: 'Entrada: valores SINTÉTICOS actuales de la estación (modo demo).', srcHistory: 'Entrada: valores SINTÉTICOS de ese momento (modo demo).', noLive: 'Sin datos sintéticos: se usan valores de referencia.' } : {}),
+} : {
+  live: 'LIVE', liveFed: 'driven by data from', locale: 'en-US', loading: 'Loading…', noWasm: 'The WebAssembly modules could not be loaded.', noWebgl: 'This browser does not allow WebGL; the 3D twin is not available.',
+  noHistoryDay: 'No stored data for that day at this station.', imported: 'Experiment imported.', badFile: 'Invalid file.',
+  play: 'Play', pause: 'Pause', srcLive: 'Input: latest station values (MODEL_ANALYSIS / FORECAST).', srcHistory: 'Input: stored values for that moment (HISTORICAL).',
+  srcLab: 'Input: values you chose (SIMULATED).', noLive: 'No live data: reference values in use.', missing: 'No data (reference value)',
+  p_hs: 'Significant height', p_tp: 'Period', p_waveFrom: 'Waves from', p_wind: 'Wind', p_windFrom: 'Wind from', p_current: 'Current', p_currentTo: 'Current towards',
+  p_solar: 'Solar radiation (W/m²)', p_mass: 'Mass (kg)', p_diameter: 'Diameter (m)', p_damping: 'Damping ζ', p_rho: 'Water density (kg/m³)',
+  p_capacity: 'Battery (Wh)', p_sensors: 'Sensor load (W)',
+  r_z: 'Heave', r_eta: 'Surface', r_tilt: 'Tilt', r_yaw: 'Heading', r_hs: 'Spectrum Hs', r_draft: 'Draft', r_tn: 'Heave natural period', r_tp: 'Pitch natural period',
+  f_state: 'State', f_battery: 'Battery', f_power: 'Solar / load', f_sst: 'SST raw → filtered', f_air: 'Air raw → filtered', f_p: 'Pressure raw → filtered',
+  f_wind: 'Wind raw → filtered', f_hs: 'On-board Hs estimate', f_model: 'model', f_packets: 'Packets', f_uptime: 'uptime',
+  l_antenna: 'Antenna', l_light: 'Beacon', l_anemometer: 'Anemometer', l_solar: 'Solar panel', l_hull: 'Hull', l_ctd: 'Temperature sensor', l_battery: 'Battery', l_electronics: 'Electronics',
+  ...(demo ? { live: 'SYNTHETIC', liveFed: 'driven by synthetic data from', srcLive: 'Input: current SYNTHETIC station values (demo mode).', srcHistory: 'Input: SYNTHETIC values for that moment (demo mode).', noLive: 'No synthetic data: reference values in use.' } : {}),
+};
+---
+
+<section class="tw" aria-labelledby="tw-title" data-twin data-mode="live" data-synth={demo ? 'on' : undefined}>
+  <div class="tw-head">
+    <h2 id="tw-title" class="tw-h">{T.title} · <span data-tw-station></span></h2>
+    <span class="tw-badge mono" role="status">{T.badge}</span>
+  </div>
+  <p class="tw-intro">{T.intro}</p>
+
+  <div class="tw-tools">
+    <div class="tw-seg" role="group" aria-label={T.modes}>
+      <button type="button" data-tw-mode="live" aria-pressed="true">{T.live}</button>
+      <button type="button" data-tw-mode="history" aria-pressed="false">{T.history}</button>
+      <button type="button" data-tw-mode="lab" aria-pressed="false">{T.lab}</button>
+    </div>
+    <label class="tw-field">{T.view}
+      <select data-tw-view>{T.views.map(([v, l]) => <option value={v}>{l}</option>)}</select>
+    </label>
+    <label class="tw-field">{T.speed}
+      <select data-tw-speed><option value="0.25">×0.25</option><option value="1" selected>×1</option><option value="4">×4</option><option value="16">×16</option></select>
+    </label>
+    <button type="button" class="tw-btn" data-tw-reset>{T.reset}</button>
+  </div>
+
+  <div class="tw-panel" data-tw-panel-history hidden>
+    <label class="tw-field">{T.date} <input type="date" data-tw-date /></label>
+    <label class="tw-field tw-grow">{T.time} <input type="range" min="0" max="23.75" step="0.25" value="0" data-tw-time /></label>
+    <button type="button" class="tw-btn" data-tw-play aria-pressed="false">{T.play}</button>
+    <span class="mono tw-clock" data-tw-clock></span>
+    <span class="tw-msg" data-tw-hstatus></span>
+  </div>
+
+  <div class="tw-panel tw-labpanel" data-tw-panel-lab hidden>
+    <div class="tw-sliders" data-tw-lab></div>
+    <div class="tw-labio">
+      <button type="button" class="tw-btn" data-tw-export>{T.export}</button>
+      <label class="tw-btn tw-file">{T.import}<input type="file" accept="application/json,.json" data-tw-import /></label>
+      <p class="tw-msg">{T.labNote}</p>
+    </div>
+  </div>
+
+  <div class="tw-body">
+    <div class="tw-stage">
+      <canvas data-tw-canvas aria-label={T.title} role="img"></canvas>
+      <div class="tw-labels" data-tw-labels hidden></div>
+      <div class="tw-overlay">
+        <span class="tw-badge mono" aria-hidden="true">{T.badge}</span>
+        <span class="tw-live mono" data-tw-live hidden><span class="tw-live-dot" aria-hidden="true"></span><span data-tw-live-text></span></span>
+      </div>
+      <div class="tw-start" data-tw-start>
+        <button type="button" class="tw-btn tw-btn-main" data-tw-go>{T.start}</button>
+        <p>{T.startNote}</p>
+      </div>
+      <p class="tw-status" data-tw-status></p>
+    </div>
+    <div class="tw-side">
+      <section>
+        <h3 class="tw-h3">{T.inputs}</h3>
+        <div class="tw-kv" data-tw-inputs></div>
+        <p class="tw-msg" data-tw-src></p>
+      </section>
+      <section>
+        <h3 class="tw-h3">{T.physics}</h3>
+        <div class="tw-kv" data-tw-phys></div>
+        <canvas class="tw-plot" data-tw-plot aria-label={T.plot} role="img"></canvas>
+        <p class="tw-msg">{T.plot}</p>
+      </section>
+      <section>
+        <h3 class="tw-h3">{T.firmware}</h3>
+        <div class="tw-kv" data-tw-fw></div>
+        <p class="tw-msg">{T.packet}</p>
+        <code class="tw-pkt mono" data-tw-pkt>—</code>
+      </section>
+    </div>
+  </div>
+  <p class="tw-msg">{T.method}</p>
+</section>
+
+<script is:inline type="application/json" id="tw-text" set:html={JSON.stringify(TXT)}></script>
+
+<script>
+  const root = document.querySelector<HTMLElement>('[data-twin]')!;
+  const T = JSON.parse(document.getElementById('tw-text')!.textContent!);
+  let started = false;
+  async function start() {
+    if (started) return;
+    started = true;
+    root.querySelector<HTMLElement>('[data-tw-start]')!.hidden = true;
+    root.querySelector('[data-tw-status]')!.textContent = T.loading;
+    const { startTwin } = await import('./twin/twin');
+    await startTwin(root, T);
+  }
+  root.querySelector('[data-tw-go]')!.addEventListener('click', start);
+  // Carga automática al entrar en pantalla, salvo con ahorro de datos activado.
+  const saveData = (navigator as any).connection?.saveData === true;
+  if (!saveData && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); start(); } }, { rootMargin: '200px' });
+    io.observe(root);
+  }
+</script>
+
+<style>
+  .tw { background: var(--ol-surface, #10223f); border: 1px solid var(--ol-line, #1f3a63); border-radius: 12px; padding: clamp(12px, 2.5vw, 22px); display: grid; gap: 14px; min-width: 0; }
+  .tw-head { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; }
+  .tw-h { font-size: var(--step-0); margin: 0; font-weight: 600; }
+  .tw-h3 { font-size: var(--step--1); margin: 0 0 6px; color: var(--ol-soft, #9fb3cc); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .tw-intro, .tw-msg { margin: 0; color: var(--ol-soft, #9fb3cc); font-size: var(--step--1); max-width: 80ch; }
+  .tw-badge { background: var(--ol-gold, #f0b45e); color: #1b1200; font-weight: 700; font-size: 12px; letter-spacing: .08em; padding: 4px 10px; border-radius: 999px; }
+  .tw-tools, .tw-panel { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+  .tw-panel[hidden] { display: none; }
+  .tw-seg { display: inline-flex; border: 1px solid var(--ol-line, #1f3a63); border-radius: 8px; overflow: hidden; }
+  .tw-seg button { min-height: 44px; padding: 0 14px; background: transparent; color: var(--ol-ink, #e6eef8); border: 0; font: inherit; cursor: pointer; }
+  .tw-seg button[aria-pressed='true'] { background: var(--ol-cyan, #5fd4e6); color: #04131f; font-weight: 600; }
+  .tw-field { display: grid; gap: 4px; font-size: var(--step--1); color: var(--ol-soft, #9fb3cc); min-width: 0; }
+  .tw-grow { flex: 1 1 220px; }
+  .tw-field select, .tw-field input[type='date'] { min-height: 44px; background: var(--ol-bg, #0a1830); color: var(--ol-ink, #e6eef8); border: 1px solid var(--ol-line, #1f3a63); border-radius: 8px; padding: 6px 10px; font: inherit; color-scheme: dark; }
+  .tw :global(input[type='range']) { accent-color: var(--ol-cyan, #5fd4e6); width: 100%; min-height: 32px; }
+  .tw-btn { min-height: 44px; padding: 0 14px; background: var(--ol-bg, #0a1830); color: var(--ol-ink, #e6eef8); border: 1px solid var(--ol-line, #1f3a63); border-radius: 8px; font: inherit; cursor: pointer; display: inline-flex; align-items: center; }
+  .tw-btn:hover, .tw-seg button:hover { border-color: var(--ol-cyan, #5fd4e6); }
+  .tw-btn-main { background: var(--ol-cyan, #5fd4e6); color: #04131f; font-weight: 600; }
+  .tw-file { position: relative; overflow: hidden; }
+  .tw-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .tw-clock { color: var(--ol-ink, #e6eef8); }
+  .tw-labpanel { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
+  .tw-labpanel[hidden] { display: none; }
+  @media (max-width: 760px) { .tw-labpanel { grid-template-columns: minmax(0, 1fr); } }
+  .tw-sliders { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 16px; }
+  .tw-labio { display: grid; gap: 8px; justify-items: start; }
+  .tw-sliders :global(.tw-slider) { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; font-size: var(--step--1); color: var(--ol-soft, #9fb3cc); }
+  .tw-sliders :global(.tw-slider input) { grid-column: 1 / -1; }
+  .tw-sliders :global(.tw-slider output) { color: var(--ol-ink, #e6eef8); }
+
+  .tw-body { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 960px) { .tw-body { grid-template-columns: minmax(0, 1fr); } }
+  .tw-stage { position: relative; aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden; background: #061022; border: 1px solid var(--ol-line, #1f3a63); }
+  @media (max-width: 640px) { .tw-stage { aspect-ratio: 4 / 5; } }
+  .tw-stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  .tw-overlay { position: absolute; left: 10px; top: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; pointer-events: none; }
+  .tw-live { display: inline-flex; align-items: center; gap: 7px; background: #2ee07a; color: #04140a; font-weight: 800; letter-spacing: .06em; font-size: 12px; padding: 4px 10px; border-radius: 999px; }
+  .tw-live[hidden] { display: none; }
+  .tw[data-synth='on'] .tw-live { background: #b48cff; color: #12052b; }
+  .tw[data-synth='on'][data-mode='live'][data-live='on'] .tw-stage { border-color: #b48cff; }
+  .tw-live-dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; animation: tw-pulse 1.6s ease-out infinite; }
+  @keyframes tw-pulse { 0% { box-shadow: 0 0 0 0 rgba(4, 20, 10, .6); } 100% { box-shadow: 0 0 0 8px rgba(4, 20, 10, 0); } }
+  .tw[data-mode='live'][data-live='on'] .tw-stage { border: 2px solid #2ee07a; }
+  @media (prefers-reduced-motion: reduce) { .tw-live-dot { animation: none; } }
+  .tw-start { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; text-align: center; color: var(--ol-soft, #9fb3cc); font-size: var(--step--1); padding: 16px; }
+  .tw-start[hidden] { display: none; }
+  .tw-status { position: absolute; left: 10px; bottom: 6px; margin: 0; font-size: var(--step--1); color: var(--ol-ink, #e6eef8); }
+  .tw-labels { position: absolute; inset: 0; pointer-events: none; }
+  .tw-labels[hidden] { display: none; }
+  .tw-labels :global(.tw-label) { position: absolute; left: 0; top: 0; font-size: 12px; background: rgba(6, 16, 34, .82); border: 1px solid var(--ol-cyan, #5fd4e6); color: var(--ol-ink, #e6eef8); padding: 2px 6px; border-radius: 6px; white-space: nowrap; margin: -10px 0 0 8px; }
+  .tw-labels :global(.tw-label[hidden]) { display: none; }
+  .tw-side { display: grid; gap: 16px; min-width: 0; }
+  .tw-kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; font-size: var(--step--1); }
+  .tw-kv :global(span:nth-child(odd)) { color: var(--ol-soft, #9fb3cc); }
+  .tw-kv :global(span:nth-child(even)) { text-align: right; }
+  .tw-plot { width: 100%; height: 90px; display: block; background: var(--ol-bg, #0a1830); border-radius: 8px; margin-top: 8px; }
+  .tw-pkt { display: block; font-size: 12px; word-break: break-all; color: var(--ol-cyan, #5fd4e6); margin-top: 4px; }
+  .tw[data-fwstate='FAULT'] .tw-pkt, .tw[data-fwstate='LOW_POWER'] .tw-pkt { color: var(--ol-gold, #f0b45e); }
+  @media (prefers-reduced-motion: reduce) { .tw * { transition: none !important; } }
+</style>

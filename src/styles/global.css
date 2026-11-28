@@ -1,0 +1,322 @@
+/* Recursive autoalojada: solo los ejes que usa el sitio (wght, CASL, MONO).
+   slnt y CRSV quedaron fijos en 0 y 0.5 con fontTools; pesa ~45 % menos que el archivo completo. */
+@font-face {
+  font-family: 'Recursive Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 1000;
+  src: url('/fonts/recursive-latin-v1.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Recursive Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 1000;
+  src: url('/fonts/recursive-latin-ext-v1.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/*
+  Identidad: «Taller de fieltro».
+  Por fuera hecho a mano (pared azul, saco marino, fieltro, lámpara);
+  por dentro riguroso (la pantalla del monitor, en verde fósforo).
+  Día = taller iluminado · Noche = solo la lámpara y la pantalla.
+  Una sola familia tipográfica variable (Recursive): CASL para títulos
+  (hecho a mano), normal para texto, MONO para datos y pantalla.
+*/
+:root {
+  --wall: #dfe7eb;
+  --wall-deep: #cfdbe1;
+  --paper: #f5f8f9;
+  --ink: #1d2340;
+  --ink-soft: #4a5370;
+  --line: #c3cfd6;
+  --felt: #8f5530;
+  --felt-soft: #e9d5c3;
+  --lamp: #e39a4f;
+  --screen: #10181a;
+  --screen-edge: #2a3436;
+  --phosphor: #b9f29e;
+  --phosphor-dim: #6f9a5c;
+  --on-felt: #ffffff;
+  --focus: #2f6fd6;
+  --deep: #1d2340;
+  --deep-ink: #eef2f7;
+
+  --font: 'Recursive Variable', 'Recursive', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --casual: 'CASL' 1, 'MONO' 0;
+  --plain: 'CASL' 0, 'MONO' 0;
+  --mono: 'CASL' 0, 'MONO' 1;
+
+  --step--1: clamp(0.82rem, 0.8rem + 0.1vw, 0.9rem);
+  --step-0: clamp(1rem, 0.96rem + 0.2vw, 1.1rem);
+  --step-1: clamp(1.2rem, 1.1rem + 0.5vw, 1.45rem);
+  --step-2: clamp(1.55rem, 1.3rem + 1.1vw, 2.2rem);
+  --step-3: clamp(2.2rem, 1.6rem + 2.8vw, 3.9rem);
+
+  --radius: 14px;
+  --wrap: 1160px;
+  --gutter-l: max(16px, env(safe-area-inset-left, 0px));
+  --gutter-r: max(16px, env(safe-area-inset-right, 0px));
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --wall: #11152b;
+    --wall-deep: #0c1022;
+    --paper: #181d38;
+    --ink: #e8ecf4;
+    --ink-soft: #a5afc7;
+    --line: #2b3157;
+    --felt: #d99a68;
+    --felt-soft: #3a2a22;
+    --lamp: #f0a95e;
+    --screen: #0b1112;
+    --screen-edge: #263133;
+    --phosphor: #b9f29e;
+    --phosphor-dim: #6f9a5c;
+    --on-felt: #1c120a;
+    --focus: #8fb6ff;
+    --deep: #080b1a;
+    --deep-ink: #eef2f7;
+    color-scheme: dark;
+  }
+}
+:root[data-theme='dark'] {
+  --wall: #11152b;
+  --wall-deep: #0c1022;
+  --paper: #181d38;
+  --ink: #e8ecf4;
+  --ink-soft: #a5afc7;
+  --line: #2b3157;
+  --felt: #d99a68;
+  --felt-soft: #3a2a22;
+  --lamp: #f0a95e;
+  --screen: #0b1112;
+  --screen-edge: #263133;
+  --phosphor: #b9f29e;
+  --phosphor-dim: #6f9a5c;
+  --on-felt: #1c120a;
+  --focus: #8fb6ff;
+  --deep: #080b1a;
+  --deep-ink: #eef2f7;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--wall);
+  color: var(--ink);
+  font-family: var(--font);
+  font-variation-settings: var(--plain);
+  font-size: var(--step-0);
+  line-height: 1.6;
+  text-rendering: optimizeLegibility;
+}
+
+/* Grano de fieltro: ruido muy sutil sobre todo el sitio */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 100;
+  opacity: 0.06;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+a {
+  color: inherit;
+  text-decoration-color: var(--felt);
+  text-underline-offset: 0.2em;
+}
+a:hover {
+  color: var(--felt);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+h1,
+h2,
+h3 {
+  font-variation-settings: var(--casual);
+  line-height: 1.12;
+  text-wrap: balance;
+  margin: 0;
+}
+h1 {
+  font-size: var(--step-3);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+h2 {
+  font-size: var(--step-2);
+  font-weight: 750;
+}
+h3 {
+  font-size: var(--step-1);
+  font-weight: 700;
+}
+p,
+li {
+  text-wrap: pretty;
+}
+p {
+  margin: 0;
+  max-width: 65ch;
+}
+
+.wrap {
+  width: 100%;
+  max-width: calc(var(--wrap) + 64px);
+  margin-inline: auto;
+  padding-left: var(--gutter-l);
+  padding-right: var(--gutter-r);
+}
+@media (min-width: 720px) {
+  .wrap {
+    padding-left: max(32px, env(safe-area-inset-left, 0px));
+    padding-right: max(32px, env(safe-area-inset-right, 0px));
+  }
+}
+
+.section {
+  padding-block: clamp(56px, 8vw, 104px);
+}
+.section-head {
+  display: grid;
+  gap: 12px;
+  margin-bottom: clamp(28px, 4vw, 44px);
+}
+.eyebrow {
+  font-variation-settings: var(--mono);
+  font-size: var(--step--1);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--felt);
+  font-weight: 600;
+}
+.lede {
+  color: var(--ink-soft);
+  font-size: var(--step-1);
+  line-height: 1.5;
+}
+.mono {
+  font-variation-settings: var(--mono);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 12px 22px;
+  border-radius: 999px;
+  font: inherit;
+  font-weight: 650;
+  text-decoration: none;
+  border: 2px solid var(--felt);
+  cursor: pointer;
+  transition:
+    transform 0.15s ease,
+    background-color 0.15s ease;
+}
+.btn-primary {
+  background: var(--felt);
+  color: var(--on-felt);
+}
+.btn-primary:hover {
+  color: var(--on-felt);
+  transform: translateY(-1px);
+}
+.btn-ghost {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--line);
+}
+.btn-ghost:hover {
+  border-color: var(--felt);
+  color: var(--ink);
+}
+
+/* Panel de pantalla: todo lo que es «dato» vive dentro de un monitor */
+.screen-panel {
+  background: var(--screen);
+  color: var(--phosphor);
+  border: 10px solid var(--screen-edge);
+  border-radius: 18px;
+  box-shadow: inset 0 0 0 1px #000, inset 0 0 40px rgba(185, 242, 158, 0.06);
+  font-variation-settings: var(--mono);
+  position: relative;
+  overflow: hidden;
+}
+.screen-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 3px);
+}
+
+.chip {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--paper);
+  font-size: var(--step--1);
+  line-height: 1.3;
+}
+a.chip {
+  border-color: var(--felt);
+  text-decoration: none;
+}
+a.chip:hover {
+  background: var(--felt-soft);
+  color: var(--ink);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Que el encabezado fijo no tape el título al saltar a una sección */
+section[id] {
+  scroll-margin-top: 96px;
+}

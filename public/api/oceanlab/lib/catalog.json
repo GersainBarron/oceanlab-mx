@@ -1,0 +1,323 @@
+{
+  "contract_version": "1.0.0",
+  "sources": [
+    {
+      "code": "open-meteo-marine",
+      "name": "Open-Meteo Marine API",
+      "provider": "Open-Meteo (MeteoFrance MFWAM/SMOC, ECMWF WAM, NCEP GFS Wave, DWD)",
+      "base_url": "https://marine-api.open-meteo.com/v1/marine",
+      "docs_url": "https://open-meteo.com/en/docs/marine-weather-api",
+      "source_type": "model",
+      "license": "CC BY 4.0",
+      "attribution": "Weather data by Open-Meteo.com",
+      "update_interval_minutes": 15,
+      "stale_after_minutes": 90
+    },
+    {
+      "code": "open-meteo-weather",
+      "name": "Open-Meteo Weather Forecast API",
+      "provider": "Open-Meteo (modelos meteorológicos nacionales, best_match)",
+      "base_url": "https://api.open-meteo.com/v1/forecast",
+      "docs_url": "https://open-meteo.com/en/docs",
+      "source_type": "model",
+      "license": "CC BY 4.0",
+      "attribution": "Weather data by Open-Meteo.com",
+      "update_interval_minutes": 15,
+      "stale_after_minutes": 90
+    }
+  ],
+  "variables": [
+    {
+      "code": "sst",
+      "name_es": "Temperatura superficial del mar",
+      "name_en": "Sea surface temperature",
+      "canonical_unit": "°C",
+      "physical_min": -2.5,
+      "physical_max": 40,
+      "source": "open-meteo-marine",
+      "api_param": "sea_surface_temperature"
+    },
+    {
+      "code": "wave_height",
+      "name_es": "Altura significativa del oleaje",
+      "name_en": "Significant wave height",
+      "canonical_unit": "m",
+      "physical_min": 0,
+      "physical_max": 30,
+      "source": "open-meteo-marine",
+      "api_param": "wave_height"
+    },
+    {
+      "code": "wave_direction",
+      "name_es": "Dirección del oleaje",
+      "name_en": "Wave direction",
+      "canonical_unit": "°",
+      "physical_min": 0,
+      "physical_max": 360,
+      "source": "open-meteo-marine",
+      "api_param": "wave_direction"
+    },
+    {
+      "code": "wave_period",
+      "name_es": "Periodo del oleaje",
+      "name_en": "Wave period",
+      "canonical_unit": "s",
+      "physical_min": 0,
+      "physical_max": 30,
+      "source": "open-meteo-marine",
+      "api_param": "wave_period"
+    },
+    {
+      "code": "wind_wave_height",
+      "name_es": "Oleaje de viento",
+      "name_en": "Wind wave height",
+      "canonical_unit": "m",
+      "physical_min": 0,
+      "physical_max": 30,
+      "source": "open-meteo-marine",
+      "api_param": "wind_wave_height"
+    },
+    {
+      "code": "swell_wave_height",
+      "name_es": "Mar de fondo",
+      "name_en": "Swell wave height",
+      "canonical_unit": "m",
+      "physical_min": 0,
+      "physical_max": 30,
+      "source": "open-meteo-marine",
+      "api_param": "swell_wave_height"
+    },
+    {
+      "code": "current_speed",
+      "name_es": "Velocidad de corriente",
+      "name_en": "Current speed",
+      "canonical_unit": "m/s",
+      "physical_min": 0,
+      "physical_max": 5,
+      "source": "open-meteo-marine",
+      "api_param": "ocean_current_velocity"
+    },
+    {
+      "code": "current_direction",
+      "name_es": "Dirección de corriente",
+      "name_en": "Current direction",
+      "canonical_unit": "°",
+      "physical_min": 0,
+      "physical_max": 360,
+      "source": "open-meteo-marine",
+      "api_param": "ocean_current_direction"
+    },
+    {
+      "code": "sea_level",
+      "name_es": "Nivel del mar (sobre el nivel medio)",
+      "name_en": "Sea level (above mean sea level)",
+      "canonical_unit": "m",
+      "physical_min": -5,
+      "physical_max": 5,
+      "source": "open-meteo-marine",
+      "api_param": "sea_level_height_msl"
+    },
+    {
+      "code": "air_temperature",
+      "name_es": "Temperatura del aire (2 m)",
+      "name_en": "Air temperature (2 m)",
+      "canonical_unit": "°C",
+      "physical_min": -40,
+      "physical_max": 55,
+      "source": "open-meteo-weather",
+      "api_param": "temperature_2m"
+    },
+    {
+      "code": "relative_humidity",
+      "name_es": "Humedad relativa",
+      "name_en": "Relative humidity",
+      "canonical_unit": "%",
+      "physical_min": 0,
+      "physical_max": 100,
+      "source": "open-meteo-weather",
+      "api_param": "relative_humidity_2m"
+    },
+    {
+      "code": "pressure_msl",
+      "name_es": "Presión al nivel del mar",
+      "name_en": "Mean sea level pressure",
+      "canonical_unit": "hPa",
+      "physical_min": 870,
+      "physical_max": 1085,
+      "source": "open-meteo-weather",
+      "api_param": "pressure_msl"
+    },
+    {
+      "code": "wind_speed",
+      "name_es": "Velocidad del viento (10 m)",
+      "name_en": "Wind speed (10 m)",
+      "canonical_unit": "m/s",
+      "physical_min": 0,
+      "physical_max": 100,
+      "source": "open-meteo-weather",
+      "api_param": "wind_speed_10m"
+    },
+    {
+      "code": "wind_direction",
+      "name_es": "Dirección del viento (10 m)",
+      "name_en": "Wind direction (10 m)",
+      "canonical_unit": "°",
+      "physical_min": 0,
+      "physical_max": 360,
+      "source": "open-meteo-weather",
+      "api_param": "wind_direction_10m"
+    },
+    {
+      "code": "wind_gusts",
+      "name_es": "Ráfagas (10 m)",
+      "name_en": "Wind gusts (10 m)",
+      "canonical_unit": "m/s",
+      "physical_min": 0,
+      "physical_max": 120,
+      "source": "open-meteo-weather",
+      "api_param": "wind_gusts_10m"
+    },
+    {
+      "code": "precipitation",
+      "name_es": "Precipitación",
+      "name_en": "Precipitation",
+      "canonical_unit": "mm",
+      "physical_min": 0,
+      "physical_max": 500,
+      "source": "open-meteo-weather",
+      "api_param": "precipitation"
+    },
+    {
+      "code": "cloud_cover",
+      "name_es": "Nubosidad",
+      "name_en": "Cloud cover",
+      "canonical_unit": "%",
+      "physical_min": 0,
+      "physical_max": 100,
+      "source": "open-meteo-weather",
+      "api_param": "cloud_cover"
+    },
+    {
+      "code": "shortwave_radiation",
+      "name_es": "Radiación solar de onda corta",
+      "name_en": "Shortwave radiation",
+      "canonical_unit": "W/m²",
+      "physical_min": 0,
+      "physical_max": 1500,
+      "source": "open-meteo-weather",
+      "api_param": "shortwave_radiation"
+    }
+  ],
+  "stations": [
+    {
+      "code": "ensenada",
+      "name": "Ensenada",
+      "station_type": "virtual",
+      "latitude": 31.8,
+      "longitude": -116.75,
+      "region": "Baja California",
+      "ocean_region": "Pacífico nororiental (Corriente de California)",
+      "timezone": "America/Tijuana",
+      "description": "Frente a la Bahía de Todos Santos."
+    },
+    {
+      "code": "los-cabos",
+      "name": "Los Cabos",
+      "station_type": "virtual",
+      "latitude": 22.82,
+      "longitude": -109.85,
+      "region": "Baja California Sur",
+      "ocean_region": "Entrada del Golfo de California",
+      "timezone": "America/Mazatlan",
+      "description": "Al sur de Cabo San Lucas."
+    },
+    {
+      "code": "mazatlan",
+      "name": "Mazatlán",
+      "station_type": "virtual",
+      "latitude": 23.15,
+      "longitude": -106.55,
+      "region": "Sinaloa",
+      "ocean_region": "Entrada del Golfo de California",
+      "timezone": "America/Mazatlan",
+      "description": "Mar adentro, al suroeste del puerto de Mazatlán."
+    },
+    {
+      "code": "puerto-vallarta",
+      "name": "Puerto Vallarta",
+      "station_type": "virtual",
+      "latitude": 20.65,
+      "longitude": -105.45,
+      "region": "Jalisco / Nayarit",
+      "ocean_region": "Pacífico tropical mexicano",
+      "timezone": "America/Mexico_City",
+      "description": "Centro de la Bahía de Banderas."
+    },
+    {
+      "code": "manzanillo",
+      "name": "Manzanillo",
+      "station_type": "virtual",
+      "latitude": 18.98,
+      "longitude": -104.38,
+      "region": "Colima",
+      "ocean_region": "Pacífico tropical mexicano",
+      "timezone": "America/Mexico_City",
+      "description": "Mar adentro de la bahía de Manzanillo."
+    },
+    {
+      "code": "lazaro-cardenas",
+      "name": "Lázaro Cárdenas",
+      "station_type": "virtual",
+      "latitude": 17.85,
+      "longitude": -102.25,
+      "region": "Michoacán",
+      "ocean_region": "Pacífico tropical mexicano",
+      "timezone": "America/Mexico_City",
+      "description": "Frente al puerto de Lázaro Cárdenas, al sur de la desembocadura del Balsas."
+    },
+    {
+      "code": "acapulco",
+      "name": "Acapulco",
+      "station_type": "virtual",
+      "latitude": 16.78,
+      "longitude": -99.92,
+      "region": "Guerrero",
+      "ocean_region": "Pacífico tropical mexicano",
+      "timezone": "America/Mexico_City",
+      "description": "Al sur de la bahía de Acapulco."
+    },
+    {
+      "code": "puerto-escondido",
+      "name": "Puerto Escondido",
+      "station_type": "virtual",
+      "latitude": 15.75,
+      "longitude": -97.1,
+      "region": "Oaxaca",
+      "ocean_region": "Pacífico tropical mexicano",
+      "timezone": "America/Mexico_City",
+      "description": "Mar adentro, frente a Puerto Escondido."
+    },
+    {
+      "code": "golfo-tehuantepec",
+      "name": "Golfo de Tehuantepec",
+      "station_type": "virtual",
+      "latitude": 15.8,
+      "longitude": -95,
+      "region": "Oaxaca",
+      "ocean_region": "Golfo de Tehuantepec",
+      "timezone": "America/Mexico_City",
+      "description": "Centro del golfo, zona de vientos «tehuanos»."
+    },
+    {
+      "code": "puerto-chiapas",
+      "name": "Puerto Chiapas",
+      "station_type": "virtual",
+      "latitude": 14.55,
+      "longitude": -92.55,
+      "region": "Chiapas",
+      "ocean_region": "Pacífico tropical mexicano (Golfo de Tehuantepec oriental)",
+      "timezone": "America/Mexico_City",
+      "description": "Frente a Puerto Chiapas, cerca de la frontera con Guatemala."
+    }
+  ]
+}

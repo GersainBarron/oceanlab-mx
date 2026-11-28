@@ -1,0 +1,863 @@
+---
+// OceanLab MX · Fase 2: observatorio geográfico.
+// Mapa de estaciones, selección de variable, telemetría con mini gráficas, histórico, pronóstico y estados de calidad.
+// El HTML se genera estático; los datos se piden a la API PHP en el navegador.
+// Sin API o sin datos, la página lo dice: nunca rellena con valores inventados ni interpola entre estaciones.
+// El catálogo es el mismo JSON que usa el backend PHP (única fuente de verdad).
+import catalog from '../../../public/api/oceanlab/lib/catalog.json';
+import { MODE, API_STATUS_URL } from '../../lib/oceanlab/api';
+import MAP from './mexico-map.json';
+import DigitalTwin from './DigitalTwin.astro';
+import OceanLabMath from './OceanLabMath.astro';
+const { stations: STATIONS, variables: VARIABLES, sources: SOURCES } = catalog;
+
+interface Props { lang: 'es' | 'en' }
+const { lang } = Astro.props;
+const es = lang === 'es';
+const demo = MODE === 'demo';
+const LIVE_SITE_LANG = es ? 'https://gersadesign.com/lab/oceanlab-mx/' : 'https://gersadesign.com/en/lab/oceanlab-mx/';
+
+// Capas del mapa: solo variables con sentido como valor puntual por estación.
+const LAYERS = ['sst', 'wave_height', 'wind_speed', 'current_speed', 'air_temperature', 'pressure_msl'];
+// Flechas de dirección: código de dirección y si el dato indica «de dónde viene» (se dibuja hacia dónde va).
+const ARROWS: Record<string, { dir: string; from: boolean }> = {
+  wind_speed: { dir: 'wind_direction', from: true },
+  wave_height: { dir: 'wave_direction', from: true },
+  current_speed: { dir: 'current_direction', from: false },
+};
+
+const T = {
+  eyebrow: es ? 'Laboratorio · Observatorio experimental' : 'Lab · Experimental observatory',
+  title: 'OceanLab MX',
+  subtitle: es ? 'Observatorio Oceanográfico Inteligente de México' : 'Intelligent Oceanographic Observatory of Mexico',
+  intro: es
+    ? 'Plataforma experimental independiente que integra información meteorológica y oceanográfica, simulación física e inteligencia artificial para investigar el comportamiento de estaciones autónomas de observación marítima.'
+    : 'An independent experimental platform that brings together weather and ocean data, physical simulation and artificial intelligence to study how autonomous marine observation stations behave.',
+  phase: es
+    ? 'Diez estaciones virtuales del Pacífico mexicano con datos reales de modelos públicos, actualizados cada 15 minutos, y un gemelo digital 3D de una boya con motor físico y firmware propios.'
+    : 'Ten virtual stations in the Mexican Pacific with real data from public models, refreshed every 15 minutes, and a 3D buoy digital twin with its own physics engine and firmware.',
+  live: es ? 'EN VIVO' : 'LIVE',
+  notLive: es ? 'SIN DATOS EN VIVO' : 'NO LIVE DATA',
+  liveNote: es
+    ? 'En vivo = último análisis de modelo recibido hace menos de 90 minutos. Se actualiza solo cada 5 minutos en esta página.'
+    : 'Live = latest model analysis received less than 90 minutes ago. This page refreshes it every 5 minutes.',
+  techTitle: es ? 'Tecnologías' : 'Technologies',
+  tech: [
+    ['C++ → WebAssembly', es ? 'Motor físico de la boya: oleaje JONSWAP, arfada, cabeceo, RK4' : 'Buoy physics engine: JONSWAP sea, heave, pitch, RK4'],
+    ['C → WebAssembly', es ? 'Firmware virtual: sensores, filtros, energía, tramas con CRC' : 'Virtual firmware: sensors, filters, power, CRC frames'],
+    ['Three.js · WebGL', es ? 'Gemelo digital 3D con oleaje calculado en la GPU' : '3D digital twin with GPU-computed waves'],
+    ['TypeScript · Astro', es ? 'Interfaz estática, rápida y bilingüe' : 'Fast, static, bilingual interface'],
+    ['PHP 8.3', es ? 'API REST, conectores y tareas programadas' : 'REST API, connectors and scheduled jobs'],
+    ['MySQL', es ? 'Series de tiempo, pronósticos y verificación' : 'Time series, forecasts and verification'],
+    ['Open-Meteo', es ? 'Modelos marinos y meteorológicos públicos' : 'Public marine and weather models'],
+    ['Natural Earth · d3-geo', es ? 'Mapa propio en proyección de Mercator' : 'Own map in Mercator projection'],
+    ['KaTeX', es ? 'Ecuaciones de todos los métodos' : 'Equations for every method'],
+  ] as [string, string][],
+  kpi: {
+    status: es ? 'Estado del observatorio' : 'Observatory status',
+    stations: es ? 'Estaciones' : 'Stations',
+    sources: es ? 'Fuentes activas' : 'Active sources',
+    updated: es ? 'Última actualización' : 'Last update',
+    records: es ? 'Registros históricos' : 'Stored records',
+    quality: es ? 'Eventos de calidad abiertos' : 'Open quality events',
+  },
+  mapTitle: es ? 'Mapa de estaciones' : 'Station map',
+  layer: es ? 'Variable en el mapa' : 'Map variable',
+  filter: es ? 'Mostrar' : 'Show',
+  virtualSt: es ? 'Virtuales' : 'Virtual',
+  realSt: es ? 'Reales (boyas y estaciones)' : 'Real (buoys and stations)',
+  zoomIn: es ? 'Acercar' : 'Zoom in',
+  zoomOut: es ? 'Alejar' : 'Zoom out',
+  zoomReset: es ? 'Vista completa' : 'Full view',
+  mapNote: es
+    ? 'Cada punto muestra el valor del modelo en esa estación. Entre estaciones no hay interpolación: el color no representa el mar intermedio.'
+    : 'Each point shows the model value at that station. There is no interpolation between stations: the colour says nothing about the sea in between.',
+  arrowsNote: es ? 'La flecha indica hacia dónde se mueve.' : 'The arrow shows where it is moving to.',
+  coords: es ? 'Cursor' : 'Cursor',
+  stationsLabel: es ? 'Estación' : 'Station',
+  virtual: es
+    ? 'Estación virtual: punto de consulta de modelos numéricos. No es una boya física ni una estación de Apixqui.'
+    : 'Virtual station: a query point on numerical models. It is not a physical buoy nor an Apixqui station.',
+  loading: es ? 'Cargando datos…' : 'Loading data…',
+  noApi: es
+    ? 'La API del observatorio no está disponible en este momento. No se muestran valores para no presentar datos sin respaldo.'
+    : 'The observatory API is not available right now. No values are shown so that nothing appears without a source.',
+  validAt: es ? 'Válido' : 'Valid',
+  source: es ? 'Fuente' : 'Source',
+  klass: es ? 'Clase' : 'Class',
+  quality: es ? 'Calidad' : 'Quality',
+  trend3h: es ? 'en 3 h' : 'in 3 h',
+  chartTitle: es ? 'Histórico y pronóstico' : 'History and forecast',
+  range: es ? 'Periodo' : 'Range',
+  history: es ? 'Histórico guardado' : 'Stored history',
+  forecast: es ? 'Pronóstico (modelo externo)' : 'Forecast (external model)',
+  now: es ? 'ahora' : 'now',
+  noHistory: es ? 'Todavía no hay histórico guardado para este periodo.' : 'No stored history for this period yet.',
+  chartNote: es
+    ? 'Línea continua: valores guardados por OceanLab (MODEL_ANALYSIS). Línea punteada: última corrida de pronóstico guardada (FORECAST). El pronóstico no sustituye avisos oficiales.'
+    : 'Solid line: values stored by OceanLab (MODEL_ANALYSIS). Dotted line: latest stored forecast run (FORECAST). Forecasts do not replace official warnings.',
+  qualityTitle: es ? 'Estado de las fuentes y calidad' : 'Source status and quality',
+  noEvents: es ? 'Sin eventos de calidad abiertos.' : 'No open quality events.',
+  lastRun: es ? 'última ejecución' : 'last run',
+  dataAge: es ? 'dato más reciente' : 'latest data',
+  sourcesTitle: es ? 'Fuentes y atribución' : 'Sources and attribution',
+  classesTitle: es ? 'Cómo leer cada valor' : 'How to read each value',
+  classes: es
+    ? [
+        ['MODEL_ANALYSIS', 'Estimación de un modelo científico para ese momento, no una medición de un instrumento.'],
+        ['FORECAST', 'Pronóstico de una fuente externa.'],
+        ['HISTORICAL', 'Último valor guardado, más viejo que la frecuencia normal de la fuente.'],
+        ['UNAVAILABLE', 'La fuente no entregó el dato.'],
+      ]
+    : [
+        ['MODEL_ANALYSIS', 'An estimate from a scientific model for that time, not an instrument measurement.'],
+        ['FORECAST', 'A forecast from an external source.'],
+        ['HISTORICAL', 'The last stored value, older than the source’s normal update interval.'],
+        ['UNAVAILABLE', 'The source did not deliver the value.'],
+      ],
+  disclaimerTitle: es ? 'Declaración de independencia' : 'Independence statement',
+  disclaimer: es
+    ? [
+        'OceanLab MX es un proyecto experimental independiente de investigación y divulgación tecnológica desarrollado por Gersaín Barrón Velázquez dentro del laboratorio GersaDesign.',
+        'Utiliza fuentes públicas de información meteorológica y oceanográfica, modelos matemáticos y técnicas de inteligencia artificial.',
+        'No constituye un sistema oficial de monitoreo, alerta temprana, navegación ni protección civil. Las simulaciones y los modelos experimentales no sustituyen los avisos y pronósticos oficiales.',
+        'Las referencias a iniciativas tecnológicas mexicanas se realizan con fines informativos y científicos y no implican afiliación institucional.',
+      ]
+    : [
+        'OceanLab MX is an independent experimental research and technology outreach project developed by Gersaín Barrón Velázquez within the GersaDesign lab.',
+        'It uses public weather and ocean data sources, mathematical models and artificial intelligence techniques.',
+        'It is not an official monitoring, early warning, navigation or civil protection system. Simulations and experimental models do not replace official warnings and forecasts.',
+        'References to Mexican technology initiatives are for information and science only and imply no institutional affiliation.',
+      ],
+  mapCredit: es ? 'Costas: Natural Earth (dominio público).' : 'Coastlines: Natural Earth (public domain).',
+};
+
+if (demo) {
+  T.live = es ? 'SINTÉTICO' : 'SYNTHETIC';
+  T.notLive = es ? 'SIMULACIÓN DETENIDA' : 'SIMULATION STOPPED';
+  T.liveNote = es
+    ? 'Modo demo: todos los valores son SINTÉTICOS, generados en tu navegador con fórmulas deterministas. No son mediciones ni modelos reales. Se actualizan cada 5 segundos.'
+    : 'Demo mode: every value is SYNTHETIC, generated in your browser by deterministic formulas. They are not measurements nor real models. They refresh every 5 seconds.';
+  T.phase = es
+    ? 'Esta es la versión de código abierto en modo demo: diez estaciones virtuales del Pacífico mexicano con datos sintéticos y el gemelo digital 3D de una boya con motor físico y firmware propios.'
+    : 'This is the open-source version in demo mode: ten virtual stations in the Mexican Pacific with synthetic data, and a 3D buoy digital twin with its own physics engine and firmware.';
+  T.chartNote = es
+    ? 'Línea continua: histórico SINTÉTICO. Línea punteada: «pronóstico» SINTÉTICO. Nada de esto es un pronóstico real ni sustituye avisos oficiales.'
+    : 'Solid line: SYNTHETIC history. Dotted line: SYNTHETIC “forecast”. None of this is a real forecast or replaces official warnings.';
+  T.history = es ? 'Histórico sintético' : 'Synthetic history';
+  T.forecast = es ? 'Pronóstico sintético' : 'Synthetic forecast';
+  T.classes = [['SIMULATED', es ? 'Valor sintético generado por el modo demo. No representa el mar real.' : 'A synthetic value produced by demo mode. It does not represent the real sea.'], ...T.classes];
+}
+const DEMO = {
+  title: es ? 'DATOS SINTÉTICOS · MODO DEMO' : 'SYNTHETIC DATA · DEMO MODE',
+  text: es
+    ? 'Esta copia corre sin servidor: los valores se inventan en tu navegador para mostrar cómo funciona el observatorio. Los datos reales (Open-Meteo, cada 15 min) están en'
+    : 'This copy runs without a server: values are made up in your browser to show how the observatory works. Real data (Open-Meteo, every 15 min) is at',
+  repo: 'https://github.com/GersainBarron/oceanlab-mx',
+  repoLabel: es ? 'Código fuente en GitHub' : 'Source code on GitHub',
+};
+const vars = VARIABLES.map((v) => ({ code: v.code, name: es ? v.name_es : v.name_en, unit: v.canonical_unit }));
+const stations = STATIONS.map((s) => ({ code: s.code, name: s.name, tz: s.timezone, lat: s.latitude, lon: s.longitude, region: s.region, type: s.station_type, ocean: s.ocean_region }));
+const virtualCount = stations.filter((s) => s.type === 'virtual').length;
+const realCount = stations.length - virtualCount;
+
+// Proyección Mercator idéntica a la del mapa pregenerado (d3-geo): x = k·λ + tx, y = ty − k·ln(tan(π/4 + φ/2)).
+const [tx, ty] = MAP.translate;
+const k = MAP.scale;
+const rad = Math.PI / 180;
+const px = (lon: number, lat: number) => [k * lon * rad + tx - MAP.offset[0], ty - k * Math.log(Math.tan(Math.PI / 4 + (lat * rad) / 2)) - MAP.offset[1]];
+// Etiquetas a la izquierda donde dos estaciones quedan cerca en el mapa.
+const LABEL_LEFT = new Set(['puerto-escondido', 'lazaro-cardenas', 'los-cabos']);
+const placed = stations.map((s) => { const [x, y] = px(s.lon, s.lat); return { ...s, x: +x.toFixed(1), y: +y.toFixed(1), left: LABEL_LEFT.has(s.code) }; });
+
+const cfg = {
+  lang, vars, layers: LAYERS, arrows: ARROWS,
+  stations: placed,
+  map: { w: MAP.width, h: MAP.height, k, tx: tx - MAP.offset[0], ty: ty - MAP.offset[1] },
+  T: {
+    loading: T.loading, noApi: T.noApi, validAt: T.validAt, source: T.source, klass: T.klass, quality: T.quality, trend3h: T.trend3h,
+    history: T.history, forecast: T.forecast, now: T.now, noHistory: T.noHistory, noEvents: T.noEvents, lastRun: T.lastRun, dataAge: T.dataAge,
+    virtual: T.virtualSt, live: T.live, notLive: T.notLive, demo: demo ? '1' : '',
+  },
+};
+---
+
+<section class="ol" data-lang={lang} data-synth={demo ? 'on' : undefined}>
+  <div class="wrap">
+    <header class="ol-head">
+      <p class="eyebrow">{T.eyebrow}</p>
+      <h1 class="ol-title">{T.title}</h1>
+      <p class="ol-sub mono">{T.subtitle}</p>
+      <p class="lede">{T.intro}</p>
+      <p class="ol-phase">{T.phase}</p>
+      <div class="ol-tech" aria-labelledby="ol-tech-title">
+        <h2 id="ol-tech-title" class="ol-tech-h">{T.techTitle}</h2>
+        <ul>
+          {T.tech.map(([n, d]) => (<li><strong class="mono">{n}</strong><span>{d}</span></li>))}
+        </ul>
+      </div>
+    </header>
+
+    {demo && (
+      <aside class="ol-demo" role="note">
+        <strong class="mono">{DEMO.title}</strong>
+        <span>{DEMO.text} <a href={LIVE_SITE_LANG}>gersadesign.com/lab/oceanlab-mx</a>. <a href={DEMO.repo}>{DEMO.repoLabel}</a>.</span>
+      </aside>
+    )}
+
+    <div class="ol-panel" aria-live="polite">
+      <div class="ol-livebar" data-live="unknown">
+        <span class="ol-live-pill mono"><span class="ol-live-dot" aria-hidden="true"></span><span data-live-label>{T.live}</span></span>
+        <span class="ol-live-text" data-live-text>{T.loading}</span>
+        <span class="ol-live-note">{T.liveNote}</span>
+      </div>
+      <dl class="ol-kpis">
+        <div><dt>{T.kpi.status}</dt><dd data-kpi="overall" class="mono">—</dd></div>
+        <div><dt>{T.kpi.stations}</dt><dd data-kpi="stations" class="mono">{STATIONS.length}</dd></div>
+        <div><dt>{T.kpi.sources}</dt><dd data-kpi="sources" class="mono">—</dd></div>
+        <div><dt>{T.kpi.updated}</dt><dd data-kpi="updated" class="mono">—</dd></div>
+        <div><dt>{T.kpi.records}</dt><dd data-kpi="records" class="mono">—</dd></div>
+        <div><dt>{T.kpi.quality}</dt><dd data-kpi="quality" class="mono">—</dd></div>
+      </dl>
+
+      <div class="ol-grid">
+        <section class="ol-map" aria-labelledby="ol-map-title">
+          <div class="ol-maptools">
+            <h2 id="ol-map-title" class="ol-h">{T.mapTitle}</h2>
+            <label class="ol-field">
+              <span>{T.layer}</span>
+              <select data-layer class="mono">
+                {LAYERS.map((c) => { const v = vars.find((x) => x.code === c)!; return <option value={c}>{v.name} ({v.unit})</option>; })}
+              </select>
+            </label>
+            <fieldset class="ol-filter">
+              <legend>{T.filter}</legend>
+              <label><input type="checkbox" data-filter="virtual" checked /> {T.virtualSt} ({virtualCount})</label>
+              <label><input type="checkbox" data-filter="real" checked disabled={realCount === 0} /> {T.realSt} ({realCount})</label>
+            </fieldset>
+          </div>
+          <div class="ol-mapframe">
+            <svg data-map viewBox={`0 0 ${MAP.width} ${MAP.height}`} role="group" aria-label={T.mapTitle} preserveAspectRatio="xMidYMid meet">
+              <rect width={MAP.width} height={MAP.height} class="m-sea" />
+              <path d={MAP.graticule} class="m-grat" />
+              <path d={MAP.others} class="m-land2" />
+              <path d={MAP.mexico} class="m-land" />
+              <g data-arrows></g>
+              <g data-markers>
+                {placed.map((s) => (
+                  <g class="m-st" data-station={s.code} data-type={s.type} transform={`translate(${s.x} ${s.y})`} tabindex="0" role="button" aria-label={`${s.name}, ${s.region}`}>
+                    <circle r="14" class="m-hit" />
+                    <circle r="6.5" class="m-dot" />
+                    <text class="m-val mono" x={s.left ? -10 : 10} y="-3" text-anchor={s.left ? 'end' : 'start'}></text>
+                    <text class="m-name" x={s.left ? -10 : 10} y="10" text-anchor={s.left ? 'end' : 'start'}>{s.name}</text>
+                  </g>
+                ))}
+              </g>
+            </svg>
+            <div class="ol-zoom">
+              <button type="button" data-zoom="in" aria-label={T.zoomIn}>+</button>
+              <button type="button" data-zoom="out" aria-label={T.zoomOut}>−</button>
+              <button type="button" data-zoom="reset" aria-label={T.zoomReset}>⤢</button>
+            </div>
+            <p class="ol-coords mono" data-coords aria-hidden="true"></p>
+          </div>
+          <div class="ol-legendbar">
+            <span class="mono" data-lmin>—</span><span class="ol-ramp" aria-hidden="true"></span><span class="mono" data-lmax>—</span>
+          </div>
+          <p class="ol-note">{T.mapNote} <span data-arrownote hidden>{T.arrowsNote}</span></p>
+          <p class="ol-note">{T.mapCredit}</p>
+        </section>
+
+        <section class="ol-tele" aria-labelledby="ol-st-name">
+          <label class="ol-field ol-stpick">
+            <span>{T.stationsLabel}</span>
+            <select data-station-select class="mono">
+              {placed.map((s) => <option value={s.code}>{s.name}</option>)}
+            </select>
+          </label>
+          <h2 id="ol-st-name" class="ol-h" data-st-name></h2>
+          <p class="ol-station-meta mono" data-station-meta></p>
+          <p class="ol-virtual">{T.virtual}</p>
+          <div class="ol-cards" data-cards>
+            <p class="ol-msg">{T.loading}</p>
+          </div>
+        </section>
+      </div>
+
+      <section class="ol-chartbox" aria-labelledby="ol-chart-title">
+        <div class="ol-charthead">
+          <h2 id="ol-chart-title" class="ol-h">{T.chartTitle}: <span data-chart-label></span></h2>
+          <div class="ol-seg" role="group" aria-label={T.range}>
+            <button type="button" data-range="24" aria-pressed="true">24 h</button>
+            <button type="button" data-range="168" aria-pressed="false">7 d</button>
+            <button type="button" data-range="720" aria-pressed="false">30 d</button>
+          </div>
+        </div>
+        <div class="ol-chart" data-chart></div>
+        <p class="ol-legend-line mono"><span class="ln-h"></span> {T.history} · <span class="ln-f"></span> {T.forecast}</p>
+        <p class="ol-note">{T.chartNote}</p>
+      </section>
+
+      <section class="ol-quality" aria-labelledby="ol-q-title">
+        <h2 id="ol-q-title" class="ol-h">{T.qualityTitle}</h2>
+        <ul class="ol-srcstate" data-srcstate></ul>
+        <ul class="ol-events" data-events></ul>
+      </section>
+
+      <DigitalTwin lang={lang} />
+
+      <p class="ol-attrib mono">
+        <a href="https://open-meteo.com/" rel="noopener">Weather data by Open-Meteo.com</a> · CC BY 4.0
+      </p>
+    </div>
+
+    <OceanLabMath lang={lang} />
+
+    <div class="ol-cols">
+      <section>
+        <h2>{T.classesTitle}</h2>
+        <dl class="ol-legend">
+          {T.classes.map(([c, d]) => (<><dt class="mono">{c}</dt><dd>{d}</dd></>))}
+        </dl>
+      </section>
+      <section>
+        <h2>{T.sourcesTitle}</h2>
+        <ul class="ol-sources">
+          {demo && <li>{es ? 'Modo demo: generador sintético propio (src/lib/oceanlab/synthetic.ts). Con el backend PHP, las fuentes reales son:' : 'Demo mode: own synthetic generator (src/lib/oceanlab/synthetic.ts). With the PHP backend the real sources are:'}</li>}
+          {SOURCES.map((s) => (
+            <li><a href={s.docs_url} rel="noopener">{s.name}</a>. {s.provider}. {es ? 'Licencia' : 'License'} {s.license}.</li>
+          ))}
+        </ul>
+        <p class="ol-small">Weather data by <a href="https://open-meteo.com/" rel="noopener">Open-Meteo.com</a> (CC BY 4.0).</p>
+        {demo
+          ? <p class="ol-small">{es ? 'Versión en vivo:' : 'Live version:'} <a class="mono" href={LIVE_SITE_LANG}>gersadesign.com/lab/oceanlab-mx</a></p>
+          : <p class="ol-small">API: <a class="mono" href={API_STATUS_URL}>/api/oceanlab/v1/status</a></p>}
+      </section>
+    </div>
+
+    <section class="ol-disclaimer">
+      <h2>{T.disclaimerTitle}</h2>
+      {T.disclaimer.map((p) => <p>{p}</p>)}
+    </section>
+  </div>
+</section>
+
+<script is:inline type="application/json" id="ol-config" set:html={JSON.stringify(cfg)}></script>
+
+<script>
+  type St = { code: string; name: string; tz: string; lat: number; lon: number; region: string; type: string; ocean: string; x: number; y: number };
+  type Cfg = {
+    lang: 'es' | 'en'; vars: { code: string; name: string; unit: string }[]; layers: string[];
+    arrows: Record<string, { dir: string; from: boolean }>; stations: St[];
+    map: { w: number; h: number; k: number; tx: number; ty: number }; T: Record<string, string>;
+  };
+  const cfg: Cfg = JSON.parse(document.getElementById('ol-config')!.textContent!);
+  // Ruta explícita a index.php: funciona aunque el servidor no aplique las reglas de reescritura.
+  import { getJson as apiGet, MODE } from '../../lib/oceanlab/api';
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const locale = cfg.lang === 'es' ? 'es-MX' : 'en';
+  const $ = <E extends Element = HTMLElement>(sel: string) => document.querySelector(sel) as unknown as E;
+  const $$ = <E extends Element = HTMLElement>(sel: string) => [...document.querySelectorAll(sel)] as unknown as E[];
+  const userTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  let current: any[] | null = null;
+  let series: Record<string, [string, number][]> = {};
+  let selected = cfg.stations[0].code;
+  let layer = cfg.layers[0];
+  let chartVar = layer;
+  let rangeHours = 24;
+  const filters: Record<string, boolean> = { virtual: true, real: true };
+
+  const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+  const fmtTime = (iso: string | null, tz: string, opts: Intl.DateTimeFormatOptions = {}) =>
+    iso ? new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: tz, timeZoneName: 'short', ...opts }).format(new Date(iso)) : '—';
+  const fmtNum = (v: number | null, d = 2) => (v === null || v === undefined || Number.isNaN(v) ? '—' : new Intl.NumberFormat(locale, { maximumFractionDigits: d }).format(v));
+  const varInfo = (c: string) => cfg.vars.find((v) => v.code === c)!;
+  const STATE_LABEL: Record<string, string> = cfg.lang === 'es'
+    ? { SIMULATED: 'Simulado', SYNTHETIC: 'Sintético', AVAILABLE: 'Disponible', PARTIAL: 'Parcial', STALE: 'Desactualizado', UNAVAILABLE: 'No disponible', UPDATED: 'Actualizada', DEGRADED: 'Degradada' }
+    : { SIMULATED: 'Simulated', SYNTHETIC: 'Synthetic', AVAILABLE: 'Available', PARTIAL: 'Partial', STALE: 'Stale', UNAVAILABLE: 'Unavailable', UPDATED: 'Updated', DEGRADED: 'Degraded' };
+
+  const getJson = apiGet;
+  const valueOf = (code: string, v: string) => current?.find((x) => x.station.code === code)?.values.find((x: any) => x.variable === v) ?? null;
+
+  // ---------- Color: rampa secuencial azul profundo → cian → dorado, calculada sobre los valores visibles ----------
+  const RAMP = [[29, 78, 137], [52, 152, 196], [95, 212, 230], [240, 180, 94]];
+  function ramp(t: number) {
+    const x = Math.min(1, Math.max(0, t)) * (RAMP.length - 1);
+    const i = Math.min(RAMP.length - 2, Math.floor(x));
+    const f = x - i;
+    const c = RAMP[i].map((a, j) => Math.round(a + (RAMP[i + 1][j] - a) * f));
+    return `rgb(${c.join(',')})`;
+  }
+
+  // ---------- Mapa ----------
+  const svg = $<SVGSVGElement>('[data-map]');
+  const full = { x: 0, y: 0, w: cfg.map.w, h: cfg.map.h };
+  let view = { ...full };
+  const setView = (v: typeof view) => { view = v; svg.setAttribute('viewBox', `${v.x.toFixed(1)} ${v.y.toFixed(1)} ${v.w.toFixed(1)} ${v.h.toFixed(1)}`); scaleMarkers(); };
+  function scaleMarkers() {
+    // Marcadores en píxeles de pantalla: mismo tamaño sin importar el ancho del mapa ni el acercamiento.
+    const s = view.w / Math.max(1, svg.getBoundingClientRect().width);
+    $$<SVGGElement>('.m-st').forEach((g) => {
+      const st = cfg.stations.find((x) => x.code === g.dataset.station)!;
+      g.setAttribute('transform', `translate(${st.x} ${st.y}) scale(${s.toFixed(3)})`);
+    });
+    $$<SVGGElement>('.m-arrow').forEach((g) => g.setAttribute('transform', g.dataset.base! + ` scale(${s.toFixed(3)})`));
+  }
+  function zoom(factor: number, cx?: number, cy?: number) {
+    const w = Math.min(full.w, Math.max(full.w / 8, view.w / factor));
+    const h = (w * full.h) / full.w;
+    const st = cfg.stations.find((s) => s.code === selected)!;
+    const ox = cx ?? st.x, oy = cy ?? st.y;
+    setView({ x: Math.min(full.w - w, Math.max(0, ox - w / 2)), y: Math.min(full.h - h, Math.max(0, oy - h / 2)), w, h });
+  }
+  $$<HTMLButtonElement>('[data-zoom]').forEach((b) => b.addEventListener('click', () => {
+    const z = b.dataset.zoom;
+    if (z === 'reset') setView({ ...full }); else zoom(z === 'in' ? 1.6 : 1 / 1.6);
+  }));
+  // Coordenadas bajo el cursor (Mercator inversa).
+  function toLonLat(evt: PointerEvent) {
+    const r = svg.getBoundingClientRect();
+    const scale = Math.min(r.width / view.w, r.height / view.h);
+    const offX = (r.width - view.w * scale) / 2, offY = (r.height - view.h * scale) / 2;
+    const x = view.x + (evt.clientX - r.left - offX) / scale, y = view.y + (evt.clientY - r.top - offY) / scale;
+    const lon = (x - cfg.map.tx) / cfg.map.k / (Math.PI / 180);
+    const lat = (2 * Math.atan(Math.exp((cfg.map.ty - y) / cfg.map.k)) - Math.PI / 2) / (Math.PI / 180);
+    return [lon, lat];
+  }
+  const fmtLL = (lon: number, lat: number) => `${Math.abs(lat).toFixed(2)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(2)}° ${lon >= 0 ? 'E' : (cfg.lang === 'es' ? 'O' : 'W')}`;
+  svg.addEventListener('pointermove', (e) => { const [lon, lat] = toLonLat(e); $('[data-coords]').textContent = fmtLL(lon, lat); });
+  svg.addEventListener('pointerleave', () => { $('[data-coords]').textContent = ''; });
+
+  function renderMap() {
+    const vals = cfg.stations.map((s) => valueOf(s.code, layer)?.value).filter((v): v is number => typeof v === 'number');
+    const min = vals.length ? Math.min(...vals) : 0, max = vals.length ? Math.max(...vals) : 1;
+    const span = max - min || 1;
+    const info = varInfo(layer);
+    $('[data-lmin]').textContent = vals.length ? `${fmtNum(min, 1)} ${info.unit}` : '—';
+    $('[data-lmax]').textContent = vals.length ? `${fmtNum(max, 1)} ${info.unit}` : '—';
+    $$<SVGGElement>('.m-st').forEach((g) => {
+      const code = g.dataset.station!;
+      const d = valueOf(code, layer);
+      const v = typeof d?.value === 'number' ? d.value : null;
+      const dot = g.querySelector('.m-dot')!;
+      dot.setAttribute('fill', v === null ? 'none' : ramp((v - min) / span));
+      g.dataset.state = d?.availability ?? 'UNAVAILABLE';
+      g.querySelector('.m-val')!.textContent = v === null ? '—' : `${fmtNum(v, 1)} ${info.unit}`;
+      g.classList.toggle('is-sel', code === selected);
+      g.setAttribute('aria-pressed', String(code === selected));
+      const visible = filters[g.dataset.type === 'virtual' ? 'virtual' : 'real'];
+      g.style.display = visible ? '' : 'none';
+    });
+    // Flechas de dirección para viento, oleaje y corriente.
+    const box = $<SVGGElement>('[data-arrows]');
+    box.replaceChildren();
+    const a = cfg.arrows[layer];
+    $('[data-arrownote]').hidden = !a;
+    if (a) {
+      for (const s of cfg.stations) {
+        if (!filters[s.type === 'virtual' ? 'virtual' : 'real']) continue;
+        const dir = valueOf(s.code, a.dir)?.value;
+        if (typeof dir !== 'number') continue;
+        const to = (a.from ? dir + 180 : dir) % 360; // 0° = norte, sentido horario
+        const g = document.createElementNS(SVGNS, 'g');
+        g.setAttribute('class', 'm-arrow');
+        g.dataset.base = `translate(${s.x} ${s.y}) rotate(${to.toFixed(0)})`;
+        g.innerHTML = '<path d="M0 -24 L0 -10 M-4 -19 L0 -25 L4 -19" />';
+        box.appendChild(g);
+      }
+    }
+    scaleMarkers();
+  }
+
+  $<HTMLSelectElement>('[data-layer]').addEventListener('change', (e) => {
+    layer = (e.target as HTMLSelectElement).value;
+    chartVar = layer;
+    renderMap();
+    renderCards();
+    loadChart();
+  });
+  $$<HTMLInputElement>('[data-filter]').forEach((cb) => cb.addEventListener('change', () => { filters[cb.dataset.filter!] = cb.checked; renderMap(); }));
+  $$<SVGGElement>('.m-st').forEach((g) => {
+    const pick = () => selectStation(g.dataset.station!);
+    g.addEventListener('click', pick);
+    g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+  });
+  $<HTMLSelectElement>('[data-station-select]').addEventListener('change', (e) => selectStation((e.target as HTMLSelectElement).value));
+
+  async function selectStation(code: string) {
+    selected = code;
+    $<HTMLSelectElement>('[data-station-select]').value = code;
+    renderMap();
+    renderCards();
+    emitStation();
+    await Promise.all([loadSeries(), loadChart()]);
+  }
+  // Entrega al gemelo digital los últimos valores de la estación elegida (con su clase y fecha).
+  function emitStation() {
+    const st = cfg.stations.find((s) => s.code === selected)!;
+    const values: Record<string, unknown> = {};
+    for (const v of current?.find((x) => x.station.code === selected)?.values ?? []) values[v.variable] = { value: v.value, data_class: v.data_class, valid_at: v.valid_at };
+    dispatchEvent(new CustomEvent('oceanlab:station', { detail: { code: selected, name: st.name, values } }));
+  }
+  addEventListener('oceanlab:twin-ready', emitStation);
+
+  // ---------- Telemetría ----------
+  function spark(points: [string, number][]) {
+    if (points.length < 2) return '';
+    const W = 120, H = 28;
+    const t0 = Date.parse(points[0][0]), t1 = Date.parse(points[points.length - 1][0]);
+    const vs = points.map((p) => p[1]);
+    const lo = Math.min(...vs), hi = Math.max(...vs), sp = hi - lo || 1;
+    const d = points.map((p, i) => `${i ? 'L' : 'M'}${(((Date.parse(p[0]) - t0) / (t1 - t0 || 1)) * W).toFixed(1)} ${(H - 2 - ((p[1] - lo) / sp) * (H - 4)).toFixed(1)}`).join('');
+    return `<svg class="ol-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}"/></svg>`;
+  }
+  function trend(points: [string, number][], unit: string) {
+    if (points.length < 2) return '';
+    const last = points[points.length - 1];
+    const target = Date.parse(last[0]) - 3 * 3600_000;
+    let ref: [string, number] | null = null;
+    for (const p of points) if (Date.parse(p[0]) <= target) ref = p;
+    if (!ref) return '';
+    const diff = last[1] - ref[1];
+    const arrow = Math.abs(diff) < 1e-9 ? '→' : diff > 0 ? '↗' : '↘';
+    return `<span class="ol-trend">${arrow} ${diff > 0 ? '+' : ''}${esc(fmtNum(diff))} ${esc(unit)} ${esc(cfg.T.trend3h)}</span>`;
+  }
+  function renderCards() {
+    const st = cfg.stations.find((s) => s.code === selected)!;
+    $('[data-st-name]').textContent = st.name;
+    $('[data-station-meta]').textContent = `${st.region} · ${st.ocean} · ${fmtLL(st.lon, st.lat)} · ${st.tz}`;
+    const box = $('[data-cards]');
+    if (!current) { box.innerHTML = `<p class="ol-msg">${esc(cfg.T.noApi)}</p>`; return; }
+    box.innerHTML = cfg.vars.map((v) => {
+      const d = valueOf(selected, v.code);
+      const avail = d?.availability ?? 'UNAVAILABLE';
+      const pts = series[v.code] ?? [];
+      return `<button type="button" class="ol-card" data-var="${esc(v.code)}" data-state="${esc(avail)}" aria-pressed="${v.code === chartVar}">
+        <span class="ol-cname">${esc(v.name)}${avail === 'AVAILABLE' ? `<span class="ol-chip-live mono"><span class="ol-live-dot" aria-hidden="true"></span>${esc(cfg.T.live)}</span>` : ''}</span>
+        <span class="ol-val mono"><span>${esc(fmtNum(d?.value ?? null))}</span> <abbr>${esc(v.unit)}</abbr></span>
+        ${spark(pts)}${trend(pts, v.unit)}
+        <span class="ol-meta mono">
+          <span>${esc(cfg.T.validAt)}</span><span>${esc(fmtTime(d?.valid_at ?? null, st.tz))}</span>
+          <span>${esc(cfg.T.source)}</span><span>${esc(d?.source ?? '—')}</span>
+          <span>${esc(cfg.T.klass)}</span><span>${esc(d?.data_class ?? 'UNAVAILABLE')}</span>
+          <span>${esc(cfg.T.quality)}</span><span>${esc(d?.quality_flag ?? '—')} · ${esc(STATE_LABEL[avail] ?? avail)}</span>
+        </span>
+      </button>`;
+    }).join('');
+    box.querySelectorAll<HTMLButtonElement>('.ol-card').forEach((b) => b.addEventListener('click', () => {
+      chartVar = b.dataset.var!;
+      if (cfg.layers.includes(chartVar)) { layer = chartVar; $<HTMLSelectElement>('[data-layer]').value = layer; renderMap(); }
+      box.querySelectorAll('.ol-card').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
+      loadChart();
+      $('[data-chart]').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+    }));
+  }
+  async function loadSeries() {
+    const code = selected;
+    try { const j = await getJson(`/stations/${code}/series&hours=24`); if (code === selected) series = Array.isArray(j.data) ? {} : j.data; }
+    catch { series = {}; }
+    renderCards();
+  }
+
+  // ---------- Gráfica de histórico y pronóstico ----------
+  let chartToken = 0;
+  async function loadChart() {
+    const token = ++chartToken;
+    const st = cfg.stations.find((s) => s.code === selected)!;
+    const info = varInfo(chartVar);
+    $('[data-chart-label]').textContent = `${info.name} · ${st.name}`;
+    const box = $('[data-chart]');
+    box.innerHTML = `<p class="ol-msg">${esc(cfg.T.loading)}</p>`;
+    const to = new Date(), from = new Date(to.getTime() - rangeHours * 3600_000);
+    const iso = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const hist: { t: number; v: number; c: string }[] = [];
+    let fc: { t: number; v: number }[] = [];
+    try {
+      for (let page = 1; page <= 3; page++) {
+        const j = await getJson(`/stations/${st.code}/historical&variable=${chartVar}&from=${iso(from)}&to=${iso(to)}&limit=2000&page=${page}`);
+        for (const r of j.data) hist.push({ t: Date.parse(r.valid_at), v: r.value, c: r.data_class });
+        if (!j.meta.has_more) break;
+      }
+    } catch { /* sin histórico */ }
+    try {
+      const j = await getJson(`/stations/${st.code}/forecast&variable=${chartVar}`);
+      const limit = to.getTime() + Math.min(rangeHours, 168) * 3600_000;
+      fc = j.data.map((r: any) => ({ t: Date.parse(r.valid_at), v: r.value })).filter((p: any) => p.t <= limit);
+    } catch { fc = []; }
+    if (token !== chartToken) return;
+    drawChart(box, hist, fc, from.getTime(), info.unit, st.tz);
+  }
+
+  function drawChart(box: HTMLElement, hist: { t: number; v: number; c: string }[], fc: { t: number; v: number }[], tMin: number, unit: string, tz: string) {
+    if (!hist.length && !fc.length) { box.innerHTML = `<p class="ol-msg">${esc(current ? cfg.T.noHistory : cfg.T.noApi)}</p>`; return; }
+    const W = 760, H = 260, L = 52, R = 12, Tp = 12, B = 30;
+    const now = Date.now();
+    const t0 = Math.min(tMin, hist[0]?.t ?? now), t1 = Math.max(now, fc[fc.length - 1]?.t ?? now);
+    const all = [...hist.map((p) => p.v), ...fc.map((p) => p.v)];
+    let lo = Math.min(...all), hi = Math.max(...all);
+    if (hi - lo < 1e-6) { lo -= 1; hi += 1; }
+    const nonNeg = lo >= 0;
+    const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+    if (nonNeg && lo < 0) lo = 0; // no mostrar ejes negativos para magnitudes que no pueden serlo
+    const X = (t: number) => L + ((t - t0) / (t1 - t0 || 1)) * (W - L - R);
+    const Y = (v: number) => Tp + (1 - (v - lo) / (hi - lo)) * (H - Tp - B);
+    const line = (pts: { t: number; v: number }[]) => {
+      let d = '', prev = 0;
+      for (const p of pts) { d += `${!d || p.t - prev > 3 * 3600_000 ? 'M' : 'L'}${X(p.t).toFixed(1)} ${Y(p.v).toFixed(1)}`; prev = p.t; } // huecos de más de 3 h no se unen
+      return d;
+    };
+    const ticks = 5, yt = Array.from({ length: ticks }, (_, i) => lo + ((hi - lo) * i) / (ticks - 1));
+    const dayMs = 86400_000, span = t1 - t0;
+    const step = span <= 2 * dayMs ? 6 * 3600_000 : span <= 10 * dayMs ? dayMs : 5 * dayMs;
+    const xt: number[] = []; for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) xt.push(t);
+    const fmtTick = (t: number) => new Intl.DateTimeFormat(locale, step < dayMs ? { day: 'numeric', hour: '2-digit', timeZone: tz } : { day: 'numeric', month: 'short', timeZone: tz }).format(new Date(t));
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="ol-chartsvg" role="img" aria-label="${esc($('[data-chart-label]').textContent)}">
+      ${yt.map((v) => `<line class="c-grid" x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text class="c-ax" x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${esc(fmtNum(v, 1))}</text>`).join('')}
+      ${xt.map((t) => `<text class="c-ax" x="${X(t).toFixed(1)}" y="${H - 8}" text-anchor="middle">${esc(fmtTick(t))}</text>`).join('')}
+      <text class="c-ax" x="6" y="${Tp + 4}">${esc(unit)}</text>
+      <line class="c-now" x1="${X(now).toFixed(1)}" x2="${X(now).toFixed(1)}" y1="${Tp}" y2="${H - B}"/><text class="c-nowt" x="${(X(now) + 4).toFixed(1)}" y="${Tp + 10}">${esc(cfg.T.now)}</text>
+      <path class="c-hist" d="${line(hist)}"/>
+      <path class="c-fc" d="${line(fc)}"/>
+      <line class="c-cursor" y1="${Tp}" y2="${H - B}" style="display:none"/>
+      <circle class="c-dot" r="4" style="display:none"/>
+    </svg><p class="ol-tip mono" aria-live="off"></p>`;
+    const s = box.querySelector('svg')!, cur = s.querySelector('.c-cursor')!, dot = s.querySelector('.c-dot')!, tip = box.querySelector('.ol-tip')!;
+    const pts = [...hist.map((p) => ({ ...p, k: p.c })), ...fc.map((p) => ({ ...p, k: 'FORECAST' }))].sort((a, b) => a.t - b.t);
+    s.addEventListener('pointermove', (e) => {
+      const r = s.getBoundingClientRect();
+      const t = t0 + (((e.clientX - r.left) * (W / r.width) - L) / (W - L - R)) * (t1 - t0);
+      let best = pts[0];
+      for (const p of pts) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+      const x = X(best.t).toFixed(1), y = Y(best.v).toFixed(1);
+      cur.setAttribute('x1', x); cur.setAttribute('x2', x); cur.setAttribute('style', '');
+      dot.setAttribute('cx', x); dot.setAttribute('cy', y); dot.setAttribute('style', '');
+      tip.textContent = `${fmtTime(new Date(best.t).toISOString(), tz)} · ${fmtNum(best.v)} ${unit} · ${best.k}`;
+    });
+    s.addEventListener('pointerleave', () => { cur.setAttribute('style', 'display:none'); dot.setAttribute('style', 'display:none'); tip.textContent = ''; });
+  }
+  $$<HTMLButtonElement>('[data-range]').forEach((b) => b.addEventListener('click', () => {
+    rangeHours = Number(b.dataset.range);
+    $$('[data-range]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    loadChart();
+  }));
+
+  // ---------- Estado y calidad ----------
+  function renderQuality(d: any) {
+    const box = $('[data-srcstate]');
+    box.innerHTML = (d?.sources ?? []).map((s: any) => `<li data-state="${esc(s.state)}"><span class="mono">${esc(s.name)}</span>
+      <span>${esc(STATE_LABEL[s.state] ?? s.state)}</span>
+      <span class="ol-small mono">${esc(cfg.T.lastRun)}: ${esc(fmtTime(s.last_run, userTz))} · ${esc(cfg.T.dataAge)}: ${esc(fmtTime(s.latest_data, userTz))}</span></li>`).join('');
+    const ev = d?.open_events ?? [];
+    $('[data-events]').innerHTML = ev.length
+      ? ev.map((e: any) => `<li data-sev="${esc(e.severity)}"><span class="mono">${esc(e.type)}</span> · ${esc(e.description)} · ${esc(fmtTime(e.detected_at, userTz))}</li>`).join('')
+      : `<li class="ol-ok">${esc(cfg.T.noEvents)}</li>`;
+  }
+
+  // Barra «en vivo»: solo se enciende si la API confirma datos frescos.
+  function setLive(on: boolean, last: string | null) {
+    const bar = $('.ol-livebar');
+    bar.dataset.live = on ? 'on' : 'off';
+    $('[data-live-label]').textContent = on ? cfg.T.live : cfg.T.notLive;
+    $('[data-live-text]').textContent = last ? `${cfg.T.lastRun}: ${fmtTime(last, userTz)}` : '';
+  }
+
+  async function load() {
+    try {
+      const s = await getJson('/status');
+      const d = s.data;
+      $('[data-kpi="overall"]').textContent = STATE_LABEL[d.overall] ?? d.overall;
+      $('[data-kpi="overall"]').dataset.state = d.overall;
+      setLive(d.overall === 'AVAILABLE' || d.overall === 'PARTIAL' || d.overall === 'SIMULATED', d.last_update);
+      $('[data-kpi="sources"]').textContent = d.active_sources != null ? `${d.active_sources} / ${d.sources.length}` : '—';
+      $('[data-kpi="updated"]').textContent = d.last_update ? fmtTime(d.last_update, userTz) : '—';
+      $('[data-kpi="records"]').textContent = d.records ? fmtNum(d.records.observations + d.records.forecasts, 0) : '—';
+      $('[data-kpi="quality"]').textContent = d.records ? String(d.records.open_quality_events) : '—';
+      renderQuality(d);
+    } catch {
+      $('[data-kpi="overall"]').textContent = STATE_LABEL.UNAVAILABLE;
+      $('[data-kpi="overall"]').dataset.state = 'UNAVAILABLE';
+      setLive(false, null);
+      renderQuality(null);
+    }
+    try { current = (await getJson('/current')).data; } catch { current = null; }
+    renderMap();
+    renderCards();
+    emitStation();
+  }
+
+  addEventListener('resize', scaleMarkers);
+  load().then(() => Promise.all([loadSeries(), loadChart()]));
+  // Refresca cada 5 min solo si la pestaña está visible.
+  // En modo demo los datos sintéticos avanzan cada 5 s; con la API real, cada 5 min.
+  setInterval(() => { if (document.visibilityState === 'visible') load().then(loadSeries); }, MODE === 'demo' ? 5_000 : 300_000);
+</script>
+
+<style>
+  .ol { padding-block: clamp(40px, 6vw, 80px); }
+  .ol-head { display: grid; gap: 12px; margin-bottom: 32px; }
+  .ol-head > p { max-width: 70ch; }
+  .ol-title { font-size: var(--step-3); font-variation-settings: var(--casual); line-height: 1.05; margin: 0; }
+  .ol-sub { font-size: var(--step-1); color: var(--ink-soft); margin: 0; }
+  .ol-phase { color: var(--ink-soft); font-size: var(--step--1); border-left: 3px solid var(--lamp); padding-left: 12px; }
+
+  /* Panel de instrumentación: siempre oscuro, como una consola. */
+  .ol-panel {
+    --ol-bg: #0a1830; --ol-surface: #10223f; --ol-line: #1f3a63; --ol-ink: #e6eef8; --ol-soft: #9fb3cc;
+    --ol-cyan: #5fd4e6; --ol-gold: #f0b45e; --ol-bad: #ff8a7a;
+    background: var(--ol-bg); color: var(--ol-ink); border-radius: var(--radius);
+    padding: clamp(14px, 3vw, 28px); display: grid; gap: 20px; margin-bottom: 40px; min-width: 0;
+  }
+  .ol-panel a { color: var(--ol-cyan); }
+
+  /* En vivo: verde intenso con pulso, distinto del dorado de SIMULACIÓN y del cian de la interfaz. */
+  .ol-livebar { --live: #2ee07a; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 14px; border-radius: 10px;
+    border: 2px solid var(--live); background: color-mix(in srgb, var(--live) 12%, var(--ol-bg)); }
+  .ol-livebar[data-live='off'], .ol-livebar[data-live='unknown'] { --live: #ff8a7a; }
+  .ol-livebar[data-live='unknown'] { --live: #9fb3cc; }
+  /* Modo demo: violeta en lugar del verde «en vivo», para que nunca parezca un dato real. */
+  .ol[data-synth='on'] .ol-livebar[data-live='on'] { --live: #b48cff; }
+  .ol[data-synth='on'] .ol-cards :global(.ol-chip-live) { color: #9a6cf0 !important; }
+  .ol[data-synth='on'] .ol-cards :global(.ol-card[data-state='AVAILABLE']) { border-left-color: #b48cff !important; }
+  .ol-demo { display: grid; gap: 4px; margin-bottom: 16px; padding: 12px 14px; border-radius: 10px; border: 2px dashed #b48cff;
+    background: color-mix(in srgb, #b48cff 12%, transparent); }
+  .ol-demo strong { letter-spacing: .08em; }
+  .ol-live-pill { display: inline-flex; align-items: center; gap: 8px; background: var(--live); color: #04140a; font-weight: 800; letter-spacing: .1em; padding: 6px 14px; border-radius: 999px; font-size: var(--step-0); }
+  .ol-live-text { font-weight: 600; }
+  .ol-live-note { flex-basis: 100%; font-size: var(--step--1); color: var(--ol-soft); }
+  .ol-panel :global(.ol-live-dot) { width: 10px; height: 10px; border-radius: 50%; background: currentColor; display: inline-block; flex: none; }
+  .ol-livebar[data-live='on'] :global(.ol-live-dot), .ol-panel :global(.ol-chip-live .ol-live-dot) { animation: ol-pulse 1.6s ease-out infinite; }
+  @keyframes ol-pulse { 0% { box-shadow: 0 0 0 0 rgba(46, 224, 122, .75); } 100% { box-shadow: 0 0 0 10px rgba(46, 224, 122, 0); } }
+  .ol-cards :global(.ol-chip-live) { display: flex; width: fit-content; align-items: center; gap: 5px; margin-top: 4px; color: #2ee07a; font-size: 11px; font-weight: 800; letter-spacing: .08em; vertical-align: middle; }
+  .ol-cards :global(.ol-card[data-state='AVAILABLE']) { border-left: 3px solid #2ee07a; }
+  @media (prefers-reduced-motion: reduce) { .ol-panel :global(.ol-live-dot) { animation: none !important; } }
+
+  .ol-tech { display: grid; gap: 10px; margin-top: 8px; }
+  .ol-tech-h { font-size: var(--step--1); text-transform: uppercase; letter-spacing: .08em; margin: 0; color: var(--ink-soft); }
+  .ol-tech ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 8px; }
+  .ol-tech li { border: 1px solid var(--line); border-left: 4px solid var(--lamp); border-radius: 8px; padding: 10px 12px; display: grid; gap: 2px; background: var(--paper); }
+  .ol-tech strong { font-size: var(--step-0); }
+  .ol-tech span { font-size: var(--step--1); color: var(--ink-soft); }
+  .ol-h { font-size: var(--step-0); margin: 0; font-weight: 600; }
+  .ol-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0; }
+  .ol-kpis > div { background: var(--ol-surface); border: 1px solid var(--ol-line); border-radius: 10px; padding: 10px 12px; }
+  .ol-kpis dt { font-size: var(--step--1); color: var(--ol-soft); }
+  .ol-kpis dd { margin: 4px 0 0; font-size: var(--step-1); color: var(--ol-ink); }
+  .ol-kpis dd[data-state='AVAILABLE']::before { content: '● '; color: var(--ol-cyan); }
+  .ol-kpis dd[data-state='PARTIAL']::before, .ol-kpis dd[data-state='STALE']::before { content: '◐ '; color: var(--ol-gold); }
+  .ol-kpis dd[data-state='UNAVAILABLE']::before { content: '○ '; color: var(--ol-bad); }
+
+  .ol-grid { display: grid; gap: 20px; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
+  @media (max-width: 960px) { .ol-grid { grid-template-columns: minmax(0, 1fr); } }
+
+  .ol-field { display: grid; gap: 4px; font-size: var(--step--1); color: var(--ol-soft); }
+  .ol-field select {
+    min-height: 44px; background: var(--ol-surface); color: var(--ol-ink); border: 1px solid var(--ol-line);
+    border-radius: 8px; padding: 6px 10px; font: inherit; max-width: 100%;
+  }
+  .ol-maptools { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; margin-bottom: 10px; }
+  .ol-maptools .ol-h { flex-basis: 100%; }
+  .ol-filter { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--step--1); color: var(--ol-soft); }
+  .ol-filter legend { padding: 0; margin-bottom: 4px; }
+  .ol-filter label { display: inline-flex; gap: 6px; align-items: center; min-height: 32px; color: var(--ol-ink); }
+  .ol-filter input { accent-color: var(--ol-cyan); width: 18px; height: 18px; }
+
+  .ol-mapframe { position: relative; border: 1px solid var(--ol-line); border-radius: 10px; overflow: hidden; background: #071226; }
+  .ol-mapframe svg { display: block; width: 100%; height: auto; touch-action: manipulation; }
+  .ol-map :global(.m-sea) { fill: #071226; }
+  .ol-map :global(.m-grat) { fill: none; stroke: #16304f; stroke-width: 0.6; vector-effect: non-scaling-stroke; }
+  .ol-map :global(.m-land2) { fill: #15253c; stroke: #2a4060; stroke-width: 0.6; vector-effect: non-scaling-stroke; }
+  .ol-map :global(.m-land) { fill: #1d3354; stroke: #4b6b93; stroke-width: 0.8; vector-effect: non-scaling-stroke; }
+  .ol-map :global(.m-st) { cursor: pointer; outline: none; }
+  .ol-map :global(.m-hit) { fill: transparent; }
+  .ol-map :global(.m-dot) { stroke: #e6eef8; stroke-width: 1.5; }
+  .ol-map :global(.m-st[data-type='virtual'] .m-dot) { stroke-dasharray: 3 2; } /* virtual: contorno punteado */
+  .ol-map :global(.m-st[data-state='STALE'] .m-dot) { stroke: var(--ol-gold); }
+  .ol-map :global(.m-st[data-state='UNAVAILABLE'] .m-dot) { stroke: var(--ol-bad); }
+  .ol-map :global(.m-st.is-sel .m-dot) { stroke: var(--ol-gold); stroke-width: 3; stroke-dasharray: none; }
+  .ol-map :global(.m-st:focus-visible .m-hit) { stroke: var(--ol-gold); stroke-width: 2; }
+  .ol-map :global(.m-val) { fill: var(--ol-ink); font-size: 12px; paint-order: stroke; stroke: #071226; stroke-width: 3px; }
+  .ol-map :global(.m-name) { fill: var(--ol-soft); font-size: 10.5px; paint-order: stroke; stroke: #071226; stroke-width: 3px; }
+  .ol-map :global(.m-st.is-sel .m-name) { fill: var(--ol-gold); }
+  /* En pantallas angostas solo la estación seleccionada lleva etiqueta; las demás se leen por color. */
+  @media (max-width: 640px) { .ol-map :global(.m-st:not(.is-sel) text) { display: none; } }
+  .ol-map :global(.m-arrow path) { fill: none; stroke: var(--ol-cyan); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .ol-zoom { position: absolute; right: 8px; top: 8px; display: grid; gap: 4px; }
+  .ol-zoom button {
+    width: 36px; height: 36px; border-radius: 8px; border: 1px solid var(--ol-line); background: var(--ol-surface);
+    color: var(--ol-ink); font: inherit; font-size: 18px; cursor: pointer;
+  }
+  .ol-zoom button:focus-visible, .ol-seg button:focus-visible, .ol-panel :global(.ol-card:focus-visible) { outline: 3px solid var(--ol-gold); outline-offset: 2px; }
+  .ol-coords { position: absolute; left: 8px; bottom: 6px; margin: 0; font-size: 0.75rem; color: var(--ol-soft); pointer-events: none; }
+  .ol-legendbar { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: var(--step--1); color: var(--ol-soft); }
+  .ol-ramp { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgb(29, 78, 137), rgb(52, 152, 196), rgb(95, 212, 230), rgb(240, 180, 94)); }
+  .ol-note { margin: 6px 0 0; font-size: var(--step--1); color: var(--ol-soft); }
+
+  .ol-tele { display: grid; gap: 8px; min-width: 0; }
+  @media (min-width: 961px) { .ol-map { position: sticky; top: 84px; } }
+  .ol-station-meta { margin: 0; color: var(--ol-soft); font-size: var(--step--1); overflow-wrap: anywhere; }
+  .ol-virtual { margin: 0; font-size: var(--step--1); color: var(--ol-gold); }
+  .ol-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+  .ol-cards :global(.ol-card) {
+    background: var(--ol-surface); border: 1px solid var(--ol-line); border-radius: 10px; padding: 10px; display: grid; gap: 4px;
+    text-align: left; color: inherit; font: inherit; cursor: pointer; min-width: 0;
+  }
+  .ol-cards :global(.ol-card[aria-pressed='true']) { border-color: var(--ol-cyan); box-shadow: inset 0 0 0 1px var(--ol-cyan); }
+  .ol-cards :global(.ol-card[data-state='STALE']) { border-color: var(--ol-gold); }
+  .ol-cards :global(.ol-card[data-state='UNAVAILABLE']) { opacity: 0.75; border-style: dashed; }
+  .ol-cards :global(.ol-cname) { font-size: var(--step--1); font-weight: 600; color: var(--ol-soft); }
+  .ol-cards :global(.ol-val) { font-size: var(--step-1); color: var(--ol-ink); }
+  .ol-cards :global(.ol-val abbr) { font-size: var(--step--1); color: var(--ol-soft); text-decoration: none; }
+  .ol-cards :global(.ol-spark) { width: 100%; height: 28px; }
+  .ol-cards :global(.ol-spark path) { fill: none; stroke: var(--ol-cyan); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  .ol-cards :global(.ol-trend) { font-size: 0.78rem; color: var(--ol-soft); }
+  .ol-cards :global(.ol-meta) { display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; font-size: 0.74rem; color: var(--ol-soft); }
+  .ol-cards :global(.ol-meta span:nth-child(even)) { color: var(--ol-ink); overflow-wrap: anywhere; }
+  .ol-panel :global(.ol-msg) { color: var(--ol-soft); margin: 0; }
+
+  .ol-chartbox { display: grid; gap: 8px; min-width: 0; }
+  .ol-charthead { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; }
+  .ol-seg { display: inline-flex; border: 1px solid var(--ol-line); border-radius: 999px; overflow: hidden; }
+  .ol-seg button { min-height: 40px; min-width: 56px; padding: 6px 12px; background: transparent; color: var(--ol-ink); border: 0; font: inherit; cursor: pointer; }
+  .ol-seg button[aria-pressed='true'] { background: var(--ol-cyan); color: #04202a; }
+  .ol-chart { background: var(--ol-surface); border: 1px solid var(--ol-line); border-radius: 10px; padding: 8px; min-height: 120px; }
+  .ol-chart :global(.ol-chartsvg) { display: block; width: 100%; height: auto; touch-action: pan-y; }
+  .ol-chart :global(.c-grid) { stroke: var(--ol-line); stroke-width: 1; }
+  .ol-chart :global(.c-ax) { fill: var(--ol-soft); font-size: 11px; font-family: inherit; }
+  .ol-chart :global(.c-now) { stroke: var(--ol-gold); stroke-width: 1; stroke-dasharray: 2 3; }
+  .ol-chart :global(.c-nowt) { fill: var(--ol-gold); font-size: 11px; }
+  .ol-chart :global(.c-hist) { fill: none; stroke: var(--ol-cyan); stroke-width: 2; stroke-linejoin: round; }
+  .ol-chart :global(.c-fc) { fill: none; stroke: var(--ol-gold); stroke-width: 2; stroke-dasharray: 5 4; }
+  .ol-chart :global(.c-cursor) { stroke: var(--ol-soft); stroke-width: 1; }
+  .ol-chart :global(.c-dot) { fill: var(--ol-ink); }
+  .ol-chart :global(.ol-tip) { margin: 4px 0 0; min-height: 1.3em; font-size: var(--step--1); color: var(--ol-ink); }
+  .ol-legend-line { margin: 0; font-size: var(--step--1); color: var(--ol-soft); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .ln-h, .ln-f { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--ol-cyan); vertical-align: middle; }
+  .ln-f { border-top: 2px dashed var(--ol-gold); }
+
+  .ol-quality { display: grid; gap: 8px; }
+  .ol-srcstate, .ol-events { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: var(--step--1); }
+  .ol-srcstate :global(li) { display: flex; flex-wrap: wrap; gap: 4px 12px; background: var(--ol-surface); border: 1px solid var(--ol-line); border-radius: 8px; padding: 8px 10px; }
+  .ol-srcstate :global(li[data-state='UPDATED'])::before { content: '●'; color: var(--ol-cyan); }
+  .ol-srcstate :global(li[data-state='DEGRADED'])::before, .ol-srcstate :global(li[data-state='STALE'])::before { content: '◐'; color: var(--ol-gold); }
+  .ol-srcstate :global(li[data-state='UNAVAILABLE'])::before { content: '○'; color: var(--ol-bad); }
+  .ol-events :global(li) { color: var(--ol-ink); }
+  .ol-events :global(li[data-sev='critical']), .ol-events :global(li[data-sev='error']) { color: var(--ol-bad); }
+  .ol-events :global(.ol-ok) { color: var(--ol-soft); }
+  .ol-panel .ol-small, .ol-srcstate :global(.ol-small) { color: var(--ol-soft); }
+  .ol-attrib { margin: 0; font-size: var(--step--1); color: var(--ol-soft); }
+
+  .ol-cols { display: grid; gap: 32px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); margin-bottom: 40px; }
+  .ol-cols h2, .ol-disclaimer h2 { font-size: var(--step-1); margin: 0 0 12px; }
+  .ol-legend { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 0; }
+  .ol-legend dt { font-size: var(--step--1); color: var(--felt); }
+  .ol-legend dd { margin: 0; color: var(--ink-soft); }
+  .ol-sources { margin: 0; padding-left: 18px; color: var(--ink-soft); display: grid; gap: 6px; }
+  .ol-small { font-size: var(--step--1); color: var(--ink-soft); }
+  .ol-disclaimer { border-top: 1px solid var(--line); padding-top: 24px; max-width: 75ch; color: var(--ink-soft); }
+  @media (max-width: 520px) {
+    .ol-cards { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .ol-cards :global(.ol-meta) { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) { .ol * { transition: none !important; } }
+</style>
